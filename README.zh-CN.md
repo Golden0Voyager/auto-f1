@@ -1,7 +1,10 @@
 # Auto F1 🏎️
 
+<!-- mcp-name: io.github.Golden0Voyager/auto-f1 -->
+
 **AI 驱动的 F1 赛事分析与实时情报系统**
 
+[![PyPI version](https://badge.fury.io/py/auto-f1.svg)](https://badge.fury.io/py/auto-f1)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-Compatible-orange.svg)](https://modelcontextprotocol.io/)
@@ -107,6 +110,14 @@ Auto F1 是一个 MCP (Model Context Protocol) 服务器，为 AI 智能体提�
 
 ### 安装
 
+从 PyPI 安装（无需 clone，`uvx` 自动拉取最新版）：
+
+```bash
+uvx auto-f1
+```
+
+从源码安装：
+
 ```bash
 git clone https://github.com/Golden0Voyager/auto-f1.git
 cd auto-f1
@@ -122,8 +133,8 @@ uv run auto-f1
 {
   "mcpServers": {
     "auto_f1": {
-      "command": "uv",
-      "args": ["run", "--directory", "/path/to/auto-f1", "auto-f1"]
+      "command": "uvx",
+      "args": ["auto-f1"]
     }
   }
 }
