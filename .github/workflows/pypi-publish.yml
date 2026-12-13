@@ -2,10 +2,12 @@ name: Publish to PyPI
 
 # PyPI Trusted Publishing (OIDC) — no API token is stored in this repo.
 #
-# One-time manual setup on PyPI (project "auto-f1" → Publishing):
-#   Repository: Golden0Voyager/auto-f1
-#   Workflow:   pypi-publish.yml
-#   Environment: pypi
+# One-time manual setup on PyPI (pending publisher "auto-f1-mcp"):
+#   Project name: auto-f1-mcp
+#   Repository:   Golden0Voyager/auto-f1
+#   Workflow:     pypi-publish.yml
+#   Environment:  pypi
+# Note: distribution name (PyPI) ≠ repo name — do not "align" them.
 # Until that pending publisher exists, this workflow will fail at the upload step.
 #
 # After the first successful publish, PyPI creates the project; later tags reuse
