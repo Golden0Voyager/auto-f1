@@ -4,7 +4,7 @@
 
 **AI-Powered F1 Analysis & Real-time Intelligence**
 
-[![PyPI version](https://badge.fury.io/py/auto-f1.svg)](https://badge.fury.io/py/auto-f1)
+[![PyPI version](https://badge.fury.io/py/auto-f1-mcp.svg)](https://badge.fury.io/py/auto-f1-mcp)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-Compatible-orange.svg)](https://modelcontextprotocol.io/)
@@ -113,7 +113,7 @@ Auto F1 is a Model Context Protocol (MCP) server that provides AI agents with co
 From PyPI (no clone needed — `uvx` fetches the latest release):
 
 ```bash
-uvx auto-f1
+uvx auto-f1-mcp
 ```
 
 From source:
@@ -134,7 +134,7 @@ Add to your Claude Desktop MCP config (`claude_desktop_config.json`):
   "mcpServers": {
     "auto_f1": {
       "command": "uvx",
-      "args": ["auto-f1"]
+      "args": ["auto-f1-mcp"]
     }
   }
 }

@@ -1,5 +1,5 @@
 [project]
-name = "auto-f1"
+name = "auto-f1-mcp"
 version = "0.1.1"
 description = "AI-Powered F1 Analysis & Real-time Intelligence — MCP Server + Race Reports"
 readme = "README.md"
@@ -86,3 +86,8 @@ show_missing = true
 
 [tool.bandit]
 skips = ["B101", "B311", "B404", "B603"]
+
+# Distribution name (auto-f1-mcp) differs from the import package (auto_f1),
+# so hatchling cannot infer the wheel contents — declare them explicitly.
+[tool.hatch.build.targets.wheel]
+packages = ["auto_f1"]
