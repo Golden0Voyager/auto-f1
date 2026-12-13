@@ -538,6 +538,53 @@ class TestFormatReportMarkdown:
         data["best_laps"] = {}
         assert "VER" in format_report_markdown(data)
 
+    def test_computed_insights_sections(self):
+        from auto_f1.reports.generator import format_report_markdown
+
+        data = _make_race_data()
+        data["computed"] = {
+            "position_changes": {
+                "total": 7,
+                "per_driver": {1: {"gained": 2, "lost": 1}, 44: {"gained": 0, "lost": 3}},
+                "top_events": [],
+            },
+            "pit_stops": [
+                {"driver_number": 1, "pit_lap": 20, "from_compound": "Soft", "to_compound": "Medium"},
+            ],
+            "pace_consistency": {
+                1: {"laps": 50, "mean": 90.0, "stdev": 0.5, "best": 89.0, "worst": 91.0},
+            },
+        }
+        report = format_report_markdown(data)
+        assert "Position Changes" in report and "Total position changes: **7**" in report
+        assert "+2 / -1" in report
+        assert "Pit Stops" in report and "Soft → Medium" in report
+        assert "Pace Consistency" in report and "90.000s" in report
+
+    def test_computed_empty_sections_skipped(self):
+        from auto_f1.reports.generator import format_report_markdown
+
+        data = _make_race_data()
+        data["computed"] = {"position_changes": {}, "pit_stops": [], "pace_consistency": {}}
+        report = format_report_markdown(data)
+        assert "Position Changes" not in report
+        assert "Pit Stops" not in report
+        assert "Pace Consistency" not in report
+
+    def test_computed_unknown_driver_uses_number(self):
+        from auto_f1.reports.generator import format_report_markdown
+
+        data = _make_race_data()
+        data["computed"] = {
+            "position_changes": {"total": 1, "per_driver": {99: {"gained": 1, "lost": 0}}},
+            "pit_stops": [{"driver_number": 99, "pit_lap": 3,
+                           "from_compound": "Soft", "to_compound": "Hard"}],
+            "pace_consistency": {99: {"laps": 2, "mean": 91.0, "stdev": 0.0,
+                                      "best": 91.0, "worst": 91.0}},
+        }
+        report = format_report_markdown(data)
+        assert "#99" in report
+
 
 class TestSaveReport:
     def test_save_with_filename(self):
