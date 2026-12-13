@@ -39,28 +39,18 @@ class OpenF1Client:
     async def _get(self, path: str, params: dict[str, Any] | None = None) -> list[dict]:
         """GET request with retry logic for rate limiting."""
         for attempt in range(MAX_RETRIES):
-            try:
-                resp = await self._client.get(path, params=params or {})
+            resp = await self._client.get(path, params=params or {})
 
-                # 处理速率限制
-                if resp.status_code == 429:
-                    retry_after = float(resp.headers.get("Retry-After", RETRY_DELAY))
-                    wait_time = retry_after * (2 ** attempt)
+            # 速率限制：指数退避重试；最后一次 429 落到 raise_for_status 抛出
+            if resp.status_code == 429 and attempt < MAX_RETRIES - 1:
+                retry_after = float(resp.headers.get("Retry-After", RETRY_DELAY))
+                await asyncio.sleep(retry_after * (2 ** attempt))
+                continue
 
-                    if attempt < MAX_RETRIES - 1:
-                        await asyncio.sleep(wait_time)
-                        continue
-                    else:
-                        resp.raise_for_status()
+            resp.raise_for_status()
+            return resp.json()
 
-                resp.raise_for_status()
-                return resp.json()
-
-            except httpx.HTTPStatusError:
-                raise
-            except Exception:
-                raise
-        raise RuntimeError("All retry attempts exhausted")  # pragma: no cover
+        raise RuntimeError("unreachable")  # pragma: no cover
 
     # Sessions
 
@@ -89,11 +79,6 @@ class OpenF1Client:
         params: dict[str, Any] = {"session_key": session_key}
         if driver_number is not None:
             params["driver_number"] = driver_number
-        return await self._get("/position", params)
-
-    async def get_latest_positions(self, session_key: int | str) -> list[dict]:
-        """Get latest positions for all drivers in a session."""
-        params = {"session_key": session_key}
         return await self._get("/position", params)
 
     # Laps
@@ -183,11 +168,15 @@ class OpenF1Client:
         return sessions[0]
 
     async def get_next_race(self) -> dict | None:
-        """Get next upcoming race session."""
+        """Get next upcoming race session (checks current year, then the next)."""
+        # OpenF1 returns timestamps like "...+00:00"; normalize to "...Z" so
+        # comparisons against our "Z"-suffixed `now` stay lexicographic.
         now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
-        year = datetime.now().year
-        sessions = await self.get_sessions(year=year, session_type="Race")
-        for s in sorted(sessions, key=lambda x: x.get("date_start", "")):
-            if s.get("date_start", "") > now:
-                return s
+        year = datetime.now(UTC).year
+        for candidate_year in (year, year + 1):
+            sessions = await self.get_sessions(year=candidate_year, session_type="Race")
+            for s in sorted(sessions, key=lambda x: x.get("date_start", "").replace("+00:00", "Z")):
+                date_start = (s.get("date_start") or "").replace("+00:00", "Z")
+                if date_start > now:
+                    return s
         return None
