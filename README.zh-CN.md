@@ -1,6 +1,6 @@
 # Auto F1 🏎️
 
-<!-- mcp-name: io.github.Golden0Voyager/auto-f1 -->
+<!-- mcp-name: io.github.Golden0Voyager/auto-f1-mcp -->
 
 **AI 驱动的 F1 赛事分析与实时情报系统**
 
