@@ -113,3 +113,57 @@ def summarize_session(year: int, gp: str | int, session_name: str = "R") -> dict
         })
 
     return summary
+
+
+def get_weekend_driver_laps(
+    year: int, gp: str | int, driver: str, session_names: tuple[str, ...] = ("FP1", "FP2", "FP3", "Q", "R")
+) -> list[dict[str, Any]]:
+    """Collect one driver's laps across several sessions of a single weekend.
+
+    FastF1 loads each session separately and its cache makes repeats cheap, so
+    a weekend view costs several cached loads rather than a single request.
+    Sessions that FastF1 cannot serve for this event (e.g. no sprint weekend
+    has 'SQ') are skipped rather than failing the whole call.
+    """
+    setup_cache()
+    collected: list[dict[str, Any]] = []
+    for name in session_names:
+        try:
+            # Laps only: a full load() also pulls telemetry, weather and
+            # messages, which is much slower and fails independently (e.g.
+            # timing data unavailable), leaving ``session.laps`` unloaded.
+            session = fastf1.get_session(year, gp, name)
+            # load() returns None and signals failure only by leaving
+            # ``session.laps`` unavailable, so the property access below is
+            # the real check.
+            session.load(laps=True, telemetry=False, weather=False, messages=False)
+            laps = session.laps.pick_driver(driver)
+        except fastf1.exceptions.DataNotLoadedError:
+            # The upstream timing feed refused this session. Surface it in the
+            # result rather than silently returning an empty weekend.
+            collected.append({"session": name, "laps": [], "error": "lap data unavailable upstream"})
+            continue
+        except Exception as exc:  # noqa: BLE001 - missing sessions raise several types
+            collected.append({"session": name, "laps": [], "error": f"{type(exc).__name__}: {exc}"})
+            continue
+        if laps is None or len(laps) == 0:
+            continue
+        collected.append({
+            "session": name,
+            "laps": [
+                {
+                    "driver_number": row.get("DriverNumber"),
+                    "lap_number": row.get("LapNumber"),
+                    "lap_duration": (
+                        row["LapTime"].total_seconds()
+                        if pd.notna(row.get("LapTime"))
+                        else None
+                    ),
+                    "compound": row.get("Compound"),
+                    "is_pit_in_lap": bool(row.get("PitInTime") is not None and pd.notna(row.get("PitInTime"))),
+                    "is_pit_out_lap": bool(row.get("PitOutTime") is not None and pd.notna(row.get("PitOutTime"))),
+                }
+                for _, row in laps.iterrows()
+            ],
+        })
+    return collected
