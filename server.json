@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Golden0Voyager/auto-f1-mcp",
   "title": "Auto F1",
-  "description": "Formula 1 data for AI agents: live OpenF1 telemetry, FastF1 historical sessions, computed race analysis (overtakes, tire degradation, sectors), and report generation.",
+  "description": "F1 data for AI agents: live OpenF1 telemetry, FastF1 history, race analysis and reports.",
   "version": "0.1.1",
   "repository": {
     "url": "https://github.com/Golden0Voyager/auto-f1",
