@@ -10,7 +10,14 @@ import logging
 
 from mcp.server.fastmcp import FastMCP
 
-from auto_f1.tools import fastf1_tools, openf1_tools, prompts, report_tools, resources
+from auto_f1.tools import (
+    analysis_tools,
+    fastf1_tools,
+    openf1_tools,
+    prompts,
+    report_tools,
+    resources,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +27,7 @@ mcp = FastMCP(
 )
 
 # Register all tool groups
+analysis_tools.register(mcp)
 openf1_tools.register(mcp)
 fastf1_tools.register(mcp)
 report_tools.register(mcp)

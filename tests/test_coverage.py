@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import tempfile
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -327,7 +327,7 @@ class TestOpenF1Client:
     async def test_get_next_race_found(self):
         from auto_f1.clients.openf1 import OpenF1Client
 
-        future = datetime.utcnow().replace(year=datetime.utcnow().year + 1).isoformat() + "Z"
+        future = datetime.now(UTC).replace(year=datetime.now(UTC).year + 1).isoformat().replace("+00:00", "Z")
         async with OpenF1Client() as client:
             with patch.object(client, "get_sessions", new_callable=AsyncMock, return_value=[{"date_start": future, "name": "Next"}]):
                 assert (await client.get_next_race())["name"] == "Next"
@@ -645,19 +645,39 @@ class TestOpenF1Tools:
         assert len(json.loads(result)) == 1
 
     async def test_f1_race_summary_prompt(self):
+        fn = self._make("f1_race_summary_prompt")
+        with patch("auto_f1.tools.openf1_tools.gather_race_data", new_callable=AsyncMock, return_value=_make_race_data()):
+            result = await fn(123)
+        parsed = json.loads(result)
+        assert parsed["session_key"] == 123 and "analysis_prompt" in parsed
+
+    async def test_f1_car_data(self):
+        result, _ = await self._call("f1_car_data", {"get_car_data": [{"speed": i} for i in range(300)]}, 123, 1)
+        assert len(json.loads(result)) == 200
+
+    async def test_f1_live_snapshot(self):
         result, _ = await self._call(
-            "f1_race_summary_prompt",
+            "f1_live_snapshot",
             {
-                "get_positions": [{"driver_number": 1, "position": 1}],
-                "get_stints": [{"driver_number": 1, "compound": "Soft", "lap_start": 1, "lap_end": 20, "tyre_age_at_start": 0}],
-                "get_race_control": [{"category": "Flag", "message": "Yellow"}],
+                "get_positions": [{"driver_number": 1, "position": 2}, {"driver_number": 1, "position": 1}],
+                "get_race_control": [{"message": "SC"}],
                 "get_weather": [{"temp": 30}],
-                "get_drivers": [{"driver_number": 1, "full_name": "VER", "team_name": "RB", "name_acronym": "VER"}],
+                "get_drivers": [{"driver_number": 1, "name_acronym": "VER"}],
             },
             123,
         )
         parsed = json.loads(result)
-        assert parsed["session_key"] == 123 and "analysis_prompt" in parsed
+        assert parsed["standings"][0]["driver"] == "VER" and parsed["latest_weather"] == {"temp": 30}
+
+    async def test_f1_race_control_since(self):
+        result, _ = await self._call(
+            "f1_race_control_since",
+            {"get_race_control": [{"date": "2025-01-01T00:00:00Z", "message": "old"}, {"date": "2025-01-01T01:00:00Z", "message": "new"}]},
+            123,
+            since="2025-01-01T00:30:00Z",
+        )
+        parsed = json.loads(result)
+        assert len(parsed) == 1 and parsed[0]["message"] == "new"
 
 
 # ─────────────────────── MCP Tools (FastF1) ───────────────────────
@@ -693,6 +713,14 @@ class TestFastF1Tools:
             c.get_telemetry.return_value = pd.DataFrame()
             result = await fn(2024, "Monaco", "VER", lap=0)
         assert len(json.loads(result)) == 1
+
+    async def test_historical_weather(self):
+        fn = self._make("f1_historical_weather")
+        with patch("auto_f1.tools.fastf1_tools.fastf1_client") as c, \
+             patch("auto_f1.tools.fastf1_tools.serialize_df", return_value=[{"AirTemp": 30}]):
+            c.get_weather_data.return_value = pd.DataFrame()
+            result = await fn(2024, "Monaco")
+        assert json.loads(result)[0]["AirTemp"] == 30
 
     async def test_season_schedule(self):
         fn = self._make("f1_season_schedule")
@@ -732,6 +760,15 @@ class TestReportTools:
             result = await fn(123)
         assert "Race Report" in result and "123" in result
 
+    async def test_save_race_report(self):
+        fn = self._make("f1_save_race_report")
+        with patch("auto_f1.tools.report_tools.gather_race_data", new_callable=AsyncMock, return_value=_make_race_data()), \
+             patch("auto_f1.tools.report_tools.save_report", return_value=Path("reports/race_report_x.md")) as save:
+            result = await fn(123, filename="../../evil.md")
+        save.assert_called_once()
+        assert save.call_args.kwargs["filename"] == "evil.md"
+        assert json.loads(result)["session_key"] == 123
+
 
 # ─────────────────────── Prompts ───────────────────────
 
@@ -745,18 +782,25 @@ class TestAnalysisTools:
 
     async def test_f1_race_analysis(self):
         fn = self._make("f1_race_analysis")
-        mock_client = _mock_openf1_client(
-            get_positions=[{"driver_number": 1, "position": 1}],
-            get_stints=[{"driver_number": 1, "compound": "Soft", "lap_start": 1, "lap_end": 20, "tyre_age_at_start": 0}],
-            get_race_control=[{"category": "Flag", "message": "Yellow"}],
-            get_weather=[{"temp": 30}],
-            get_drivers=[{"driver_number": 1, "full_name": "VER", "team_name": "RB", "name_acronym": "VER"}],
-        )
-        with patch("auto_f1.tools.prompts.OpenF1Client") as cls:
-            cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            cls.return_value.__aexit__ = AsyncMock(return_value=False)
+        with patch("auto_f1.tools.prompts.gather_race_data", new_callable=AsyncMock, return_value=_make_race_data()):
             result = await fn(123)
         assert isinstance(result, str) and "race" in result.lower()
+
+    async def test_race_analysis_prompt(self):
+        from auto_f1.tools import prompts
+
+        fn = _get_prompt_fn(_make_mcp(prompts), "race_analysis")
+        with patch("auto_f1.tools.prompts.gather_race_data", new_callable=AsyncMock, return_value=_make_race_data()):
+            result = await fn(123)
+        assert "Analyze" in result and "VER" in result
+
+    async def test_race_report_prompt(self):
+        from auto_f1.tools import prompts
+
+        fn = _get_prompt_fn(_make_mcp(prompts), "race_report")
+        with patch("auto_f1.tools.prompts.gather_race_data", new_callable=AsyncMock, return_value=_make_race_data()):
+            result = await fn(123)
+        assert "Race Report" in result
 
     async def test_f1_race_report(self):
         fn = self._make("f1_race_report")

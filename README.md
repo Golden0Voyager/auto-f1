@@ -51,6 +51,9 @@ Auto F1 is a Model Context Protocol (MCP) server that provides AI agents with co
 | `f1_drivers` | Driver list for a session |
 | `f1_latest_session` | Most recent session in database |
 | `f1_team_radio` | Team radio clip metadata |
+| `f1_car_data` | High-frequency car telemetry for a driver (speed, throttle, brake, gear, DRS), downsampled |
+| `f1_live_snapshot` | Compact live snapshot — current standings, latest weather, recent race control |
+| `f1_race_control_since` | Race-control messages after a timestamp (for live polling) |
 | `f1_race_summary_prompt` | Structured data prompt for AI analysis |
 
 ### FastF1 Historical Tools
@@ -60,8 +63,18 @@ Auto F1 is a Model Context Protocol (MCP) server that provides AI agents with co
 | `f1_historical_results` | Race results for any historical GP |
 | `f1_historical_laps` | Driver lap data from historical sessions |
 | `f1_telemetry` | Detailed telemetry for a specific lap (speed, throttle, brake, gear) |
+| `f1_historical_weather` | Weather data for a historical GP race session |
 | `f1_season_schedule` | Full season calendar |
 | `f1_session_summary` | Session summary — top 10, event info |
+
+### Analysis Tools
+
+| Tool | Description |
+|------|-------------|
+| `f1_overtake_timeline` | Position-change timeline and per-driver gains/losses |
+| `f1_pit_analysis` | Stint pace, tire degradation, and inferred pit stops |
+| `f1_sector_best` | Best lap/sector per driver, overall sector winners, speed traps |
+| `f1_driver_compare` | Head-to-head pace comparison of two drivers |
 
 ### Report Tools
 
@@ -69,6 +82,7 @@ Auto F1 is a Model Context Protocol (MCP) server that provides AI agents with co
 |------|-------------|
 | `f1_gather_race_data` | Gather comprehensive race data for reports |
 | `f1_generate_race_report` | Generate full Markdown race report |
+| `f1_save_race_report` | Generate a race report and save it to `reports/` |
 
 ### MCP Resources
 
@@ -127,6 +141,7 @@ claude mcp add auto_f1 uv run --directory /path/to/auto-f1 auto-f1
 auto_f1/
 ├── auto_f1/
 │   ├── server.py           # MCP server entry point
+│   ├── analysis.py         # Pure race-analysis computations
 │   ├── utils.py            # Shared utilities
 │   ├── clients/
 │   │   ├── openf1.py       # OpenF1 API client
@@ -134,13 +149,15 @@ auto_f1/
 │   ├── tools/
 │   │   ├── openf1_tools.py # Real-time data tools
 │   │   ├── fastf1_tools.py # Historical data tools
+│   │   ├── analysis_tools.py # Computed analysis tools
 │   │   ├── report_tools.py # Report generation
 │   │   ├── resources.py    # MCP Resources
-│   │   └── prompts.py      # MCP Prompts
+│   │   └── prompts.py      # MCP tools + Prompts
 │   └── reports/
 │       └── generator.py    # Report generator
 ├── tests/
-│   └── test_real_api.py    # Integration tests
+│   ├── test_coverage.py    # Unit tests with mocks
+│   └── test_analysis.py    # Analysis computation tests
 ├── pyproject.toml
 └── README.md
 ```
@@ -163,10 +180,11 @@ uv run python tests/test_real_api.py
 
 ## Roadmap
 
-- [x] MCP Server — 17 F1 data tools
+- [x] MCP Server — 30 F1 data tools, 2 resources, 2 prompts
 - [x] Modular architecture
 - [x] Real API integration tests
-- [ ] Live race monitoring + push alerts
+- [x] Computed analysis — overtakes, tire degradation, sectors, head-to-head
+- [x] Live race following via polling tools (MCP over stdio cannot push)
 - [ ] AI post-race analysis report auto-generation
 - [ ] Qualifying prediction model
 - [ ] Driver comparison visualization

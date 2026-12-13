@@ -51,6 +51,9 @@ Auto F1 是一个 MCP (Model Context Protocol) 服务器，为 AI 智能体提�
 | `f1_drivers` | 赛事车手列表 |
 | `f1_latest_session` | 数据库中最新赛事 |
 | `f1_team_radio` | 车队电台元数据 |
+| `f1_car_data` | 车手高频遥测（速度/油门/刹车/档位/DRS），自动降采样 |
+| `f1_live_snapshot` | 实时快照 — 当前排名、最新天气、近期 Race Control |
+| `f1_race_control_since` | 某时间点之后的 Race Control 消息（实时轮询用） |
 | `f1_race_summary_prompt` | AI 分析用结构化数据提示词 |
 
 ### FastF1 历史数据工具
@@ -60,8 +63,18 @@ Auto F1 是一个 MCP (Model Context Protocol) 服务器，为 AI 智能体提�
 | `f1_historical_results` | 历史大奖赛比赛结果 |
 | `f1_historical_laps` | 历史赛事车手圈速数据 |
 | `f1_telemetry` | 特定圈详细遥测（速度/油门/刹车/档位） |
+| `f1_historical_weather` | 历史大奖赛正赛天气数据 |
 | `f1_season_schedule` | 赛季完整赛历 |
 | `f1_session_summary` | 赛事摘要 — 前十名与赛事信息 |
+
+### 计算分析工具
+
+| 工具 | 说明 |
+|------|------|
+| `f1_overtake_timeline` | 位置变化时间线与每位车手的升降位数 |
+| `f1_pit_analysis` | 每段节奏、轮胎衰减与进站推断 |
+| `f1_sector_best` | 每位车手最佳圈/计时段、全场计时段王者、尾速 |
+| `f1_driver_compare` | 双车手正面交锋节奏对比 |
 
 ### 报告工具
 
@@ -69,6 +82,7 @@ Auto F1 是一个 MCP (Model Context Protocol) 服务器，为 AI 智能体提�
 |------|------|
 | `f1_gather_race_data` | 汇总比赛综合数据 |
 | `f1_generate_race_report` | 生成完整 Markdown 比赛报告 |
+| `f1_save_race_report` | 生成比赛报告并保存到 `reports/` |
 
 ### MCP 资源
 
@@ -127,6 +141,7 @@ claude mcp add auto_f1 uv run --directory /path/to/auto-f1 auto-f1
 auto_f1/
 ├── auto_f1/
 │   ├── server.py           # MCP 服务器入口
+│   ├── analysis.py         # 纯计算赛事分析函数
 │   ├── utils.py            # 共享工具函数
 │   ├── clients/
 │   │   ├── openf1.py       # OpenF1 API 客户端
@@ -134,13 +149,16 @@ auto_f1/
 │   ├── tools/
 │   │   ├── openf1_tools.py # 实时数据工具
 │   │   ├── fastf1_tools.py # 历史数据工具
+│   │   ├── analysis_tools.py # 计算分析工具
 │   │   ├── report_tools.py # 报告生成
 │   │   ├── resources.py    # MCP 资源
-│   │   └── prompts.py      # MCP 提示词
+│   │   └── prompts.py      # MCP 工具 + 提示词
 │   └── reports/
 │       └── generator.py    # 报告生成器
 ├── tests/
-│   └── test_real_api.py    # 集成测试
+│   ├── test_coverage.py    # Mock 单元测试
+│   ├── test_analysis.py    # 计算分析测试
+│   └── test_real_api.py    # 真实 API 集成测试
 ├── pyproject.toml
 └── README.md
 ```
@@ -163,10 +181,11 @@ uv run python tests/test_real_api.py
 
 ## 路线图
 
-- [x] MCP 服务器 — 17 个 F1 数据工具
+- [x] MCP 服务器 — 30 个 F1 数据工具、2 资源、2 提示词
 - [x] 模块化架构
 - [x] 真实 API 集成测试
-- [ ] 赛事实时监控 + 推送
+- [x] 计算分析 — 超车、轮胎衰减、计时段、双车手对比
+- [x] 轮询式赛事实时跟进（MCP stdio 无法推送，如实标注）
 - [ ] AI 赛后分析报告自动生成
 - [ ] 排位赛预测模型
 - [ ] 车手对比可视化

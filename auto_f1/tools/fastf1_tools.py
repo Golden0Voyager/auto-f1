@@ -62,6 +62,18 @@ def register(mcp: FastMCP) -> None:
         return _json(records)
 
     @mcp.tool()
+    async def f1_historical_weather(year: int, gp: str) -> str:
+        """Get weather data for a historical Grand Prix race session (via FastF1).
+
+        Args:
+            year: Season year (e.g. 2024).
+            gp: Grand Prix name (e.g. 'Monaco') or round number.
+        """
+        df = await asyncio.to_thread(fastf1_client.get_weather_data, year, gp)
+        records = serialize_df(df)
+        return _json(records)
+
+    @mcp.tool()
     async def f1_season_schedule(year: int) -> str:
         """Get the F1 race calendar/schedule for a season (via FastF1).
 

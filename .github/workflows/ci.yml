@@ -43,15 +43,17 @@ jobs:
       # `uv audit` is not a subcommand of uv: this step errored on every run and
       # `|| true` turned that into a green tick, so nothing was ever audited.
       #
-      # PYSEC-2026-3625 (msgpack, DoS via Unpacker reuse) is ignored on purpose:
-      # signalrcore 1.0.2 pins `msgpack==1.1.2` exactly, so 1.2.1 cannot resolve
-      # without overriding an upstream pin. Availability-only impact. Revisit
-      # when signalrcore relaxes the pin.
+      # Both msgpack ignores exist because signalrcore 1.0.2 pins `msgpack==1.1.2`
+      # exactly, so no fixed version (1.2.x) can resolve without overriding an
+      # upstream pin. Availability-only impact. Revisit when signalrcore relaxes
+      # the pin.
+      # - PYSEC-2026-3625: DoS via Unpacker reuse.
+      # - CVE-2026-114613: fix version 1.2.3; same pin conflict.
       - name: Audit dependencies
         run: |
           uv export --frozen --no-emit-project --format requirements-txt --no-hashes > "$RUNNER_TEMP/requirements.txt"
           uvx pip-audit@2.10.1 --disable-pip --no-deps -r "$RUNNER_TEMP/requirements.txt" \
-            --progress-spinner off --ignore-vuln PYSEC-2026-3625
+            --progress-spinner off --ignore-vuln PYSEC-2026-3625 --ignore-vuln CVE-2026-114613
 
 
       - name: Run tests with coverage
