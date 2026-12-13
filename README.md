@@ -1,6 +1,6 @@
 # Auto F1 🏎️
 
-<!-- mcp-name: io.github.Golden0Voyager/auto-f1 -->
+<!-- mcp-name: io.github.Golden0Voyager/auto-f1-mcp -->
 
 **AI-Powered F1 Analysis & Real-time Intelligence**
 
