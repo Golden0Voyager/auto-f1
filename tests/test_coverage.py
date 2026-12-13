@@ -178,19 +178,15 @@ class TestOpenF1Client:
                 assert await client._get("/test") == [{"retried": True}]
 
     async def test_get_429_all_retries_exhausted(self):
-        from httpx import HTTPStatusError, Request, Response
+        from httpx import HTTPStatusError
 
         from auto_f1.clients.openf1 import OpenF1Client
 
         async with OpenF1Client() as client:
-            resp = MagicMock(status_code=429, headers={})
-            req = MagicMock(spec=Request)
-            resp.raise_for_status.side_effect = HTTPStatusError(
-                message="429", request=req, response=Response(status_code=429, request=req)
-            )
+            resp = _mock_response(None, status_code=429, headers={"Retry-After": "0.001"})
             with (
                 patch.object(client._client, "get", new_callable=AsyncMock, return_value=resp),
-                pytest.raises(HTTPStatusError),
+                pytest.raises(HTTPStatusError, match="429"),
             ):
                 await client._get("/test")
 
@@ -234,9 +230,6 @@ class TestOpenF1Client:
             lambda c: c.get_positions(123, driver_number=44),
             "/position", {"session_key": 123, "driver_number": 44},
         )
-
-    async def test_get_latest_positions(self):
-        await self._check(lambda c: c.get_latest_positions(123), "/position", {"session_key": 123})
 
     async def test_get_laps_no_driver(self):
         await self._check(lambda c: c.get_laps(123), "/laps", {"session_key": 123})
@@ -339,6 +332,34 @@ class TestOpenF1Client:
             with patch.object(client, "get_sessions", new_callable=AsyncMock, return_value=[{"date_start": "2000-01-01T00:00:00Z"}]):
                 assert await client.get_next_race() is None
 
+    async def test_get_next_race_cross_year(self):
+        """Season over this year → next race must come from next year's calendar."""
+        from auto_f1.clients.openf1 import OpenF1Client
+
+        year = datetime.now(UTC).year
+        future = datetime.now(UTC).replace(year=year + 1, month=3, day=1).isoformat()
+        calls = []
+
+        async def fake_get_sessions(**filters):
+            calls.append(filters)
+            if filters["year"] == year:
+                return [{"date_start": "2000-01-01T00:00:00+00:00", "name": "Past"}]
+            return [{"date_start": future, "name": "NextSeason"}]
+
+        async with OpenF1Client() as client:
+            with patch.object(client, "get_sessions", side_effect=fake_get_sessions):
+                assert (await client.get_next_race())["name"] == "NextSeason"
+                assert [c["year"] for c in calls] == [year, year + 1]
+
+    async def test_get_next_race_api_offset_suffix(self):
+        """OpenF1 date_start uses "+00:00" — must still compare correctly."""
+        from auto_f1.clients.openf1 import OpenF1Client
+
+        future = datetime.now(UTC).replace(year=datetime.now(UTC).year + 1, month=3, day=1).isoformat()
+        async with OpenF1Client() as client:
+            with patch.object(client, "get_sessions", new_callable=AsyncMock, return_value=[{"date_start": future, "name": "Next"}]):
+                assert (await client.get_next_race())["name"] == "Next"
+
 
 # ─────────────────────── FastF1 Client ───────────────────────
 
@@ -424,14 +445,6 @@ class TestFastF1Client:
         mock_f1.get_event_schedule.return_value = pd.DataFrame({"Event": ["M"]})
         get_schedule(2024)
         mock_f1.get_event_schedule.assert_called_once_with(2024)
-
-    @patch("auto_f1.clients.fastf1_client.fastf1")
-    def test_get_event(self, mock_f1):
-        from auto_f1.clients.fastf1_client import get_event
-
-        mock_f1.get_event.return_value = MagicMock()
-        get_event(2024, "Monaco")
-        mock_f1.get_event.assert_called_once_with(2024, "Monaco")
 
     @patch("auto_f1.clients.fastf1_client.get_session")
     def test_summarize_session(self, mock_gs):

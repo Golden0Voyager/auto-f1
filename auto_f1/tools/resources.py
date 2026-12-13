@@ -35,9 +35,11 @@ def register(mcp: FastMCP) -> None:
     async def current_standings() -> str:
         """Return current championship standings from OpenF1."""
         async with OpenF1Client() as client:
-            drivers = await client.get_championship_drivers()
-            teams = await client.get_championship_teams()
-            drivers_info = await client.get_drivers("latest")
+            drivers, teams, drivers_info = await asyncio.gather(
+                client.get_championship_drivers(),
+                client.get_championship_teams(),
+                client.get_drivers("latest"),
+            )
 
         driver_map = {d["driver_number"]: d for d in drivers_info}
         drivers_with_info = []

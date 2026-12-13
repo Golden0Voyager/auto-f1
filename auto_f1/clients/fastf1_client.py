@@ -85,9 +85,6 @@ def get_schedule(year: int) -> pd.DataFrame:
     return fastf1.get_event_schedule(year)
 
 
-def get_event(year: int, gp: str | int) -> Any:
-    """Get a single event info."""
-    return fastf1.get_event(year, gp)
 
 
 def summarize_session(year: int, gp: str | int, session_name: str = "R") -> dict:
