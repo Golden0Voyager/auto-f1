@@ -1,0 +1,87 @@
+# AGENTS.md — auto_f1
+
+> 工作区基线见上级 `../AGENTS.md`；本文件只放本项目长期稳定约束。
+
+## 名称三态（不可混淆）
+
+| 维度 | 名称 | 出现位置 |
+|---|---|---|
+| **发行名**（PyPI / Registry） | `auto-f1-mcp` | `pyproject.toml` `name`、`server.json` `name`/`identifier`、PyPI pending publisher |
+| **仓库名** | `auto-f1` | GitHub repo、`pyproject.toml` Homepage/Repository/Issues、README clone 指令 |
+| **import 包** | `auto_f1` | `auto_f1/` 目录、`from auto_f1.server import mcp`、`uvx auto-f1-mcp`（CLI 不变） |
+| **Registry 全名** | `io.github.Golden0Voyager/auto-f1-mcp` | `server.json` `name`、README `mcp-name` token |
+
+**红线**：
+
+- 仓库名 **不要改** — PyPI trusted publisher 的 OIDC claim 含仓库名字符串，改名即失配
+- PyPI 项目名 **不要改回** `auto-f1` — pending publisher 登记的就是 `auto-f1-mcp`
+- 发版前必须**三处同步**：`pyproject.toml`、`server.json`、README `mcp-name` token
+- `mcp-name` token 随 wheel 元数据发布，Registry 校验靠它 — 必须与 `server.json` 的 `name` 完全一致
+
+## 发版 checklist（每个版本）
+
+```bash
+# 1. 改版本号（先做，后面都依赖它）
+#    pyproject.toml: version = "X.Y.Z"
+
+# 2. 重新锁定 lockfile
+uv lock
+
+# 3. 本地验证（CI 同款）
+uv run ruff check auto_f1/ tests/
+uv run mypy auto_f1/
+uv run pytest tests/ --cov --cov-report=term-missing   # 必须 ≥85%
+
+# 4. 构建 wheel 并做锁无关冒烟
+uv build
+uvx --isolated --from ./dist/auto_f1_mcp-*.whl python -c \
+  "from auto_f1.server import mcp; print('IMPORT_OK')"
+
+# 5. 提交（一文件一 commit，中英双语）
+git add pyproject.toml uv.lock
+git commit -m "chore(release): bump version to X.Y.Z\n\n版本号 X.Y.Z → X.Y.Z"
+git push origin main
+
+# 6. 打附注 tag 并推送 — 自动触发双 workflow
+git tag -a vX.Y.Z -m "vX.Y.Z — 一句话标题\n\n要点 1\n要点 2"
+git push origin vX.Y.Z
+
+# 7. 验证两条发布链路
+gh run list --workflow=pypi-publish.yml --limit 1      # 应 success
+gh run list --workflow=publish-mcp.yml --limit 1       # 应 success
+curl -s https://pypi.org/pypi/auto-f1-mcp/json | \
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])'
+```
+
+**手动兜底**：tag 推送不自动触发时（例如发版早于 workflow 上线），
+`gh workflow run pypi-publish.yml --ref main` 手动补跑。
+
+**PyPI 首次发布一次性配置**（已完成，仅记录）：
+
+1. https://pypi.org/manage/account/publishing/ → Add pending publisher
+2. 项目名 `auto-f1-mcp` · 仓库 `Golden0Voyager/auto-f1` · workflow `pypi-publish.yml` · environment `pypi`
+3. 首次成功后 PyPI 自动建项目，pending 记录自动转正式 publisher
+
+## 已知约束（不要重复踩坑）
+
+- `signalrcore 1.0.2`（fastf1 依赖链）钉死 `msgpack==1.1.2`，无解；新 CVE 时与 `PYSEC-2026-3625` 同处理 — `ci.yml` 加 `--ignore-vuln CVE-XXXX-XXXX` 并注释原因
+- `datetime.utcnow()` 在 Python 3.12 弃用 — 用 `datetime.now(UTC)`
+- `server.json` 的 `description` ≤ 100 字符，Registry 校验 422 拒绝超长
+- hatchling 按项目名猜包目录，发行名 ≠ import 包名时必须显式声明 `[tool.hatch.build.targets.wheel] packages = ["auto_f1"]`
+- 时间戳一致性：OpenF1 返回 `+00:00`，本地生成 `Z` — 比较/排序前先 normalize 成同一种
+- MCP over stdio **无法推送**，实时告警靠客户端轮询（见 `f1_live_snapshot` / `f1_race_control_since` 的 docstring）
+- `f1_current_standings` 与 `f1://standings` 各自 `asyncio.gather` 并行，不要回退成串行 await
+
+## 测试
+
+- `tests/test_coverage.py`（mock 全覆盖）— CI 必跑
+- `tests/test_real_api.py`（真实 API 冒烟）— CI 也会收集；跑不动时 `uv run python tests/test_real_api.py` 单独执行
+- 改客户端代码后跑一次 `uv run python tests/test_real_api.py` 验证 API 契约未漂移
+
+## CI
+
+`.github/workflows/ci.yml` 全套门禁：ruff → mypy（软）→ bandit → pip-audit → pytest+cov
+`.github/workflows/pypi-publish.yml`：tag `v*` 触发，OIDC 上传
+`.github/workflows/publish-mcp.yml`：cosign 验签 + mcp-publisher OIDC 发布
+
+**任何门禁失败都先排查依赖漂移**（`uv lock --upgrade-package <pkg>` 解不动的 CVE 加 ignore 并注释原因），不要绕过。
