@@ -82,7 +82,7 @@ wheels = [
 ]
 
 [[package]]
-name = "auto-f1"
+name = "auto-f1-mcp"
 version = "0.1.1"
 source = { editable = "." }
 dependencies = [
