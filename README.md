@@ -1,7 +1,10 @@
 # Auto F1 🏎️
 
+<!-- mcp-name: io.github.Golden0Voyager/auto-f1 -->
+
 **AI-Powered F1 Analysis & Real-time Intelligence**
 
+[![PyPI version](https://badge.fury.io/py/auto-f1.svg)](https://badge.fury.io/py/auto-f1)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-Compatible-orange.svg)](https://modelcontextprotocol.io/)
@@ -107,6 +110,14 @@ Auto F1 is a Model Context Protocol (MCP) server that provides AI agents with co
 
 ### Installation
 
+From PyPI (no clone needed — `uvx` fetches the latest release):
+
+```bash
+uvx auto-f1
+```
+
+From source:
+
 ```bash
 git clone https://github.com/Golden0Voyager/auto-f1.git
 cd auto-f1
@@ -122,8 +133,8 @@ Add to your Claude Desktop MCP config (`claude_desktop_config.json`):
 {
   "mcpServers": {
     "auto_f1": {
-      "command": "uv",
-      "args": ["run", "--directory", "/path/to/auto-f1", "auto-f1"]
+      "command": "uvx",
+      "args": ["auto-f1"]
     }
   }
 }
