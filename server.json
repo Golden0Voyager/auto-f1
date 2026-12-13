@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Golden0Voyager/auto-f1",
+  "title": "Auto F1",
+  "description": "Formula 1 data for AI agents: live OpenF1 telemetry, FastF1 historical sessions, computed race analysis (overtakes, tire degradation, sectors), and report generation.",
+  "version": "0.1.1",
+  "repository": {
+    "url": "https://github.com/Golden0Voyager/auto-f1",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "auto-f1",
+      "version": "0.1.1",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
