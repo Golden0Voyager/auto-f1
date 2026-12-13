@@ -36,9 +36,11 @@ def register(mcp: FastMCP) -> None:
         Returns both driver and team championship tables with full names and team info.
         """
         async with OpenF1Client() as client:
-            championship_drivers = await client.get_championship_drivers()
-            championship_teams = await client.get_championship_teams()
-            drivers_info = await client.get_drivers("latest")
+            championship_drivers, championship_teams, drivers_info = await asyncio.gather(
+                client.get_championship_drivers(),
+                client.get_championship_teams(),
+                client.get_drivers("latest"),
+            )
 
             driver_map = {d["driver_number"]: d for d in drivers_info}
 
@@ -269,4 +271,10 @@ def register(mcp: FastMCP) -> None:
         """
         async with OpenF1Client() as client:
             messages = await client.get_race_control(session_key)
-        return _json([m for m in messages if (m.get("date") or "") > since])
+        # OpenF1 returns "...+00:00" timestamps; accept either suffix so the
+        # comparison against a caller-supplied "Z" or "+00:00" ISO string works.
+        since_norm = since.replace("+00:00", "Z")
+        return _json([
+            m for m in messages
+            if (m.get("date") or "").replace("+00:00", "Z") > since_norm
+        ])
