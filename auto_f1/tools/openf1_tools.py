@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
+from auto_f1.analysis import downsample
 from auto_f1.clients.openf1 import OpenF1Client
+from auto_f1.reports.generator import gather_race_data
 from auto_f1.utils import _json
 
 
@@ -61,7 +63,7 @@ def register(mcp: FastMCP) -> None:
             return _json({
                 "drivers": drivers_with_info,
                 "constructors": championship_teams[:10],
-                "updated": datetime.utcnow().isoformat() + "Z",
+                "updated": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             })
 
     @mcp.tool()
@@ -175,58 +177,34 @@ def register(mcp: FastMCP) -> None:
             return _json(radio[:20])
 
     @mcp.tool()
+    async def f1_car_data(
+        session_key: int, driver_number: int, speed_min: int | None = None, max_points: int = 200
+    ) -> str:
+        """High-frequency car telemetry (speed, throttle, brake, gear) for a driver.
+
+        Points are evenly downsampled to `max_points` to bound response size.
+
+        Args:
+            session_key: OpenF1 session key.
+            driver_number: Driver number.
+            speed_min: Optional minimum speed filter (km/h).
+            max_points: Maximum points returned after downsampling (default 200).
+        """
+        async with OpenF1Client() as client:
+            data = await client.get_car_data(session_key, driver_number, speed_min)
+        return _json(downsample(data, max_points))
+
+    @mcp.tool()
     async def f1_race_summary_prompt(session_key: int) -> str:
         """Generate a structured data prompt for AI race analysis.
 
-        Gathers key race data (positions, stints, race control, weather) and
-        formats it as a prompt for LLM-based race analysis.
+        Gathers key race data via reports.generator.gather_race_data (the single
+        aggregation source shared with race reports/analysis) and attaches the
+        analysis instruction.
         """
-        async with OpenF1Client() as client:
-            positions_task = client.get_positions(session_key)
-            stints_task = client.get_stints(session_key)
-            rc_task = client.get_race_control(session_key)
-            weather_task = client.get_weather(session_key)
-            drivers_task = client.get_drivers(session_key)
-
-            positions, stints, rc, weather, drivers = await asyncio.gather(
-                positions_task, stints_task, rc_task, weather_task, drivers_task
-            )
-
-        driver_map: dict[int, dict] = {}
-        for d in drivers:
-            driver_map[d["driver_number"]] = {
-                "name": d.get("full_name", ""),
-                "team": d.get("team_name", ""),
-                "abbr": d.get("name_acronym", ""),
-            }
-
-        latest_pos: dict[int, dict] = {}
-        for p in positions:
-            latest_pos[p["driver_number"]] = p
-
-        stint_summary: dict[int, list] = {}
-        for s in stints:
-            drv = s["driver_number"]
-            stint_summary.setdefault(drv, []).append({
-                "compound": s.get("compound"),
-                "lap_start": s.get("lap_start"),
-                "lap_end": s.get("lap_end"),
-                "tyre_age": s.get("tyre_age_at_start"),
-            })
-
-        key_events = [
-            m for m in rc
-            if m.get("category") in ("Flag", "SafetyCar", "Drs", "CarEvent")
-            and m.get("message", "")
-        ]
-
+        data = await gather_race_data(session_key)
         result = {
-            "session_key": session_key,
-            "drivers": driver_map,
-            "final_positions": list(latest_pos.values()),
-            "tire_strategies": stint_summary,
-            "race_control_events": key_events[:30],
-            "weather": weather[:3] if weather else [],
+            **data,
             "analysis_prompt": (
                 "Based on the above F1 race data, provide a comprehensive "
                 "race analysis in Chinese. Cover: "
@@ -238,5 +216,57 @@ def register(mcp: FastMCP) -> None:
                 "6) Championship implications."
             ),
         }
-
         return _json(result)
+
+    @mcp.tool()
+    async def f1_live_snapshot(session_key: int) -> str:
+        """Compact live snapshot: current standings, latest weather, recent race control.
+
+        Poll repeatedly during a session to follow the race. MCP over stdio
+        cannot push, so there is no server-initiated notification — the client
+        re-calls this (or f1_race_control_since) to get fresh state.
+
+        Args:
+            session_key: OpenF1 session key (use f1_latest_session to find it).
+        """
+        async with OpenF1Client() as client:
+            positions, race_control, weather, drivers = await asyncio.gather(
+                client.get_positions(session_key),
+                client.get_race_control(session_key),
+                client.get_weather(session_key),
+                client.get_drivers(session_key),
+            )
+
+        driver_map = {d["driver_number"]: d.get("name_acronym", "") for d in drivers}
+        latest: dict[int, dict] = {}
+        for p in positions:
+            latest[p["driver_number"]] = p
+        standings = [
+            {
+                "position": p.get("position"),
+                "driver_number": p.get("driver_number"),
+                "driver": driver_map.get(p.get("driver_number"), ""),
+            }
+            for p in sorted(latest.values(), key=lambda x: x.get("position", 99))
+        ]
+        return _json({
+            "session_key": session_key,
+            "standings": standings,
+            "latest_weather": weather[-1] if weather else None,
+            "recent_race_control": race_control[-10:],
+        })
+
+    @mcp.tool()
+    async def f1_race_control_since(session_key: int, since: str) -> str:
+        """Race-control messages strictly after an ISO timestamp (polling support).
+
+        Call repeatedly, passing the last message's `date` as `since`, to fetch
+        only events that occurred during a live session.
+
+        Args:
+            session_key: OpenF1 session key.
+            since: ISO 8601 timestamp, e.g. "2025-03-16T05:00:00Z".
+        """
+        async with OpenF1Client() as client:
+            messages = await client.get_race_control(session_key)
+        return _json([m for m in messages if (m.get("date") or "") > since])
