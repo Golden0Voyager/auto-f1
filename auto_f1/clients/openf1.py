@@ -7,7 +7,7 @@ Base URL: https://api.openf1.org/v1
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -184,7 +184,7 @@ class OpenF1Client:
 
     async def get_next_race(self) -> dict | None:
         """Get next upcoming race session."""
-        now = datetime.utcnow().isoformat() + "Z"
+        now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
         year = datetime.now().year
         sessions = await self.get_sessions(year=year, session_type="Race")
         for s in sorted(sessions, key=lambda x: x.get("date_start", "")):
