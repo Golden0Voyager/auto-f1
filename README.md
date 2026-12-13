@@ -78,6 +78,10 @@ Auto F1 is a Model Context Protocol (MCP) server that provides AI agents with co
 | `f1_pit_analysis` | Stint pace, tire degradation, and inferred pit stops |
 | `f1_sector_best` | Best lap/sector per driver, overall sector winners, speed traps |
 | `f1_driver_compare` | Head-to-head pace comparison of two drivers |
+| `f1_quali_pace_prediction` | Driver ranking by mean % gap to session-fastest qualifying lap |
+| `f1_pace_consistency` | Race pace mean/stdev/worst-gap per driver |
+| `f1_pace_chart` | Unicode bar chart of per-driver race pace |
+| `f1_driver_weekend_compare` | One driver's pace across FP → Q → R (FastF1) |
 
 ### Report Tools
 
@@ -191,14 +195,14 @@ uv run python tests/test_real_api.py
 
 ## Roadmap
 
-- [x] MCP Server — 30 F1 data tools, 2 resources, 2 prompts
+- [x] MCP Server — 34 F1 data tools, 2 resources, 2 prompts
 - [x] Modular architecture
 - [x] Real API integration tests
 - [x] Computed analysis — overtakes, tire degradation, sectors, head-to-head
 - [x] Live race following via polling tools (MCP over stdio cannot push)
-- [ ] AI post-race analysis report auto-generation
-- [ ] Qualifying prediction model
-- [ ] Driver comparison visualization
+- [x] AI post-race analysis report auto-generation — report now carries computed sections (position changes, pit stops, pace consistency)
+- [x] Qualifying prediction model — `f1_quali_pace_prediction` (cross-circuit normalised pace ranking)
+- [x] Driver comparison visualization — `f1_pace_chart`, `f1_driver_weekend_compare`
 
 ## License
 
