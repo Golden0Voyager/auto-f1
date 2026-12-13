@@ -1,6 +1,6 @@
 [project]
 name = "auto-f1"
-version = "0.1.0"
+version = "0.1.1"
 description = "AI-Powered F1 Analysis & Real-time Intelligence — MCP Server + Race Reports"
 readme = "README.md"
 license = { file = "LICENSE" }
