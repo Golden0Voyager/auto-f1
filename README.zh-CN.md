@@ -70,6 +70,19 @@ Auto F1 是一个 MCP (Model Context Protocol) 服务器，为 AI 智能体提�
 | `f1_season_schedule` | 赛季完整赛历 |
 | `f1_session_summary` | 赛事摘要 — 前十名与赛事信息 |
 
+### 历史归档工具（Jolpica-F1）
+
+Ergast 的免费继任者，覆盖 1950 至今且无需 F1TV 认证；不含计时段与遥测数据。
+
+| 工具 | 说明 |
+|------|------|
+| `f1_archive_results` | 比赛结果（发车位、状态、用时、积分） |
+| `f1_archive_qualifying` | 排位赛结果（Q1/Q2/Q3 成绩） |
+| `f1_archive_standings` | 车手或车队赛季/分站积分榜 |
+| `f1_archive_laps` | 逐圈用时与位置（自动分页、条数边界） |
+| `f1_archive_pitstops` | 停站圈数与时长（自动分页） |
+| `f1_archive_sprint` | 冲刺赛结果（2021 起；无冲刺赛时明确标注） |
+
 ### 计算分析工具
 
 | 工具 | 说明 |
@@ -203,7 +216,7 @@ uv run python tests/test_real_api.py
 
 ## 路线图
 
-- [x] MCP 服务器 — 41 个 F1 数据工具、1 资源 + 1 资源模板、2 提示词
+- [x] MCP 服务器 — 47 个 F1 数据工具、1 资源 + 1 资源模板、2 提示词
 - [x] 模块化架构
 - [x] 真实 API 集成测试
 - [x] 计算分析 — 超车、轮胎衰减、计时段、双车手对比
@@ -215,7 +228,7 @@ uv run python tests/test_real_api.py
 ## 文档
 
 - [OpenF1 API 笔记](docs/openf1-api-notes.md) — 端点参考与字段陷阱
-- [测试笔记](docs/auto-f1-testing-notes.md) — 41 个工具、测试套件与冒烟检查
+- [测试笔记](docs/auto-f1-testing-notes.md) — 47 个工具、测试套件与冒烟检查
 - [工具 Cookbook](docs/tool-cookbook.md) — 真实调用与输出样例
 
 ## 许可证
