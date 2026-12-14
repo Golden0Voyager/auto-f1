@@ -1,4 +1,4 @@
-"""Computed F1 analysis tools — overtakes, tire degradation, sectors, compare."""
+"""Computed F1 analysis tools — overtakes, tire degradation, sectors, sprint."""
 
 from __future__ import annotations
 
@@ -9,12 +9,17 @@ from mcp.server.fastmcp import FastMCP
 
 from auto_f1.analysis import (
     analyse_tire_stints,
+    attribute_sprint_grid,
     best_sectors,
     compare_drivers,
     compute_overtakes,
+    gap_evolution,
+    identify_weekend_format,
     pace_consistency,
     predict_quali_pace,
     render_pace_chart,
+    summarize_official_overtakes,
+    summarize_pit_stops,
 )
 from auto_f1.clients.openf1 import OpenF1Client
 from auto_f1.utils import _json
@@ -26,6 +31,9 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool()
     async def f1_overtake_timeline(session_key: int) -> str:
         """Position-change timeline and per-driver gain/loss counts for a session.
+
+        Inferred from position samples; use f1_official_overtakes when exact
+        attribution matters.
 
         Args:
             session_key: OpenF1 session key.
@@ -79,18 +87,23 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool()
     async def f1_quali_pace_prediction(
-        year: int, last_n_rounds: int = 5, top_n: int = 10
+        year: int, last_n_rounds: int = 5, top_n: int = 10,
+        include_sprint_qualifying: bool = False,
     ) -> str:
         """Rank drivers by qualifying pace over recent rounds of a season.
 
         Uses each round's qualifying session, takes each driver's single best
-        clean lap, then averages across rounds — a pace ranking, not a grid
+        clean lap, normalises it to a percentage gap from that session's
+        fastest lap, then averages across rounds — a pace ranking, not a grid
         prediction (fuel load, track evolution and weather are ignored).
 
         Args:
             year: Season year (e.g. 2025).
             last_n_rounds: How many recent rounds to average (default 5).
             top_n: How many drivers to return (default 10).
+            include_sprint_qualifying: Include Sprint Qualifying sessions.
+                Sprint qualifying runs a different format and tyre rule, so it
+                is excluded by default and marked per-session when included.
         """
         async with OpenF1Client() as client:
             races = await client.get_sessions(year=year, session_type="Race")
@@ -115,13 +128,16 @@ def register(mcp: FastMCP) -> None:
                 )[-last_n_rounds:]
             ]
 
-            # Sprint weekends have both "Qualifying" (Friday) and
-            # "Sprint Qualifying"/"Sprint Shootout"; mixing them compares
-            # different car states, so only regular qualifying counts.
+            # Sprint weekends have both "Qualifying" and "Sprint Qualifying";
+            # mixing them compares different car states, so regular qualifying
+            # is the default and sprint qualifying is opt-in.
+            allowed_names = {"Qualifying"}
+            if include_sprint_qualifying:
+                allowed_names |= {"Sprint Qualifying", "Sprint Shootout"}
             quali_sessions = [
                 s for s in quali
                 if s.get("meeting_key") in recent_meetings
-                and s.get("session_name") == "Qualifying"
+                and s.get("session_name") in allowed_names
             ]
             quali_sessions.sort(key=lambda s: s.get("date_start") or "")
 
@@ -131,10 +147,10 @@ def register(mcp: FastMCP) -> None:
                 if session_key is None:
                     continue
                 laps = await client.get_laps(session_key)
-                collected.append({
-                    "gp": session.get("location") or session.get("country_name") or str(session_key),
-                    "laps": laps,
-                })
+                location = session.get("location") or session.get("country_name") or str(session_key)
+                name = session.get("session_name")
+                label = location if name == "Qualifying" else f"{location} ({name})"
+                collected.append({"gp": label, "laps": laps})
 
         return _json(predict_quali_pace(collected, top_n=top_n))
 
@@ -163,3 +179,107 @@ def register(mcp: FastMCP) -> None:
         async with OpenF1Client() as client:
             laps = await client.get_laps(session_key)
         return render_pace_chart(pace_consistency(laps), metric=metric)
+
+    @mcp.tool()
+    async def f1_official_overtakes(session_key: int) -> str:
+        """Official overtake log: who passed whom, times, head-to-head pairs.
+
+        Authoritative where f1_overtake_timeline infers changes from position
+        samples; use this when exact attribution matters.
+
+        Args:
+            session_key: OpenF1 session key.
+        """
+        async with OpenF1Client() as client:
+            overtakes = await client.get_overtakes(session_key)
+        return _json(summarize_official_overtakes(overtakes))
+
+    @mcp.tool()
+    async def f1_pit_stop_durations(session_key: int) -> str:
+        """Measured pit stop durations (pit/stop/lane) per driver.
+
+        Complements f1_pit_analysis, which infers stop laps from stint
+        boundaries; this reports the timing the API measured.
+
+        Args:
+            session_key: OpenF1 session key.
+        """
+        async with OpenF1Client() as client:
+            stops = await client.get_pit_stops(session_key)
+        return _json(summarize_pit_stops(stops))
+
+    @mcp.tool()
+    async def f1_gap_evolution(
+        session_key: int, driver_number: int, samples: int = 5
+    ) -> str:
+        """Evenly sampled gap-to-leader trend for one driver.
+
+        Args:
+            session_key: OpenF1 session key.
+            driver_number: Driver number.
+            samples: Number of points to return (default 5).
+        """
+        async with OpenF1Client() as client:
+            intervals = await client.get_intervals(session_key, driver_number)
+        return _json(gap_evolution(intervals, driver_number, samples))
+
+    @mcp.tool()
+    async def f1_session_classification(session_key: int) -> str:
+        """Authoritative final classification: position, points, gap, dnf/dns/dsq.
+
+        Args:
+            session_key: OpenF1 session key.
+        """
+        async with OpenF1Client() as client:
+            result = await client.get_session_result(session_key)
+        return _json(result)
+
+    @mcp.tool()
+    async def f1_meetings(year: int, country: str = "") -> str:
+        """Race weekend metadata for a season (names, circuits, dates).
+
+        Args:
+            year: Season year (e.g. 2026).
+            country: Optional country filter (e.g. 'Italy').
+        """
+        async with OpenF1Client() as client:
+            meetings = await client.get_meetings(year=year, country_name=country or None)
+        return _json(meetings)
+
+    @mcp.tool()
+    async def f1_weekend_format(meeting_key: int) -> str:
+        """Weekend session list and format (sprint vs conventional) for a meeting.
+
+        Sprint weekends run Practice 1 → Sprint Qualifying → Sprint →
+        Qualifying → Race; regular weekends run Practice 1–3 → Qualifying →
+        Race.
+
+        Args:
+            meeting_key: OpenF1 meeting key (see f1_meetings).
+        """
+        async with OpenF1Client() as client:
+            sessions = await client.get_sessions(meeting_key=meeting_key)
+        return _json(identify_weekend_format(sessions))
+
+    @mcp.tool()
+    async def f1_sprint_grid_effect(meeting_key: int) -> str:
+        """Sprint weekend classification and its Grand Prix grid implications.
+
+        Reports the sprint result beside the qualifying result: on sprint
+        weekends the sprint sets the Grand Prix grid.
+
+        Args:
+            meeting_key: OpenF1 meeting key (see f1_meetings).
+        """
+        async with OpenF1Client() as client:
+            sessions = await client.get_sessions(meeting_key=meeting_key)
+            sprint = next((s for s in sessions if s.get("session_name") == "Sprint"), None)
+            quali = next((s for s in sessions if s.get("session_name") == "Qualifying"), None)
+            if not sprint or not quali:
+                return _json({"error": "not a sprint weekend", "meeting_key": meeting_key})
+
+            sprint_result, quali_result = await asyncio.gather(
+                client.get_session_result(sprint["session_key"]),
+                client.get_session_result(quali["session_key"]),
+            )
+        return _json(attribute_sprint_grid(sprint_result, quali_result))
