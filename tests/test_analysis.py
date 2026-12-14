@@ -14,6 +14,8 @@ from auto_f1.analysis import (
     compare_drivers,
     compute_overtakes,
     downsample,
+    drop_in_laps,
+    render_pace_chart,
 )
 
 
@@ -78,7 +80,7 @@ def test_analyse_tire_stints_degradation_and_pit_stop():
     ]
     laps = (
         _laps(1, [90, 90, 90, 91, 91, 93, 92, 92, 92, 92], start=1)
-        + [{"driver_number": 1, "lap_number": 11, "lap_duration": 130, "pit_in_time": "2024-01-01T00:00:00Z"}]
+        + [{"driver_number": 1, "lap_number": 11, "lap_duration": 130, "is_pit_out_lap": True}]
         + _laps(1, [92, 92], start=12)
     )
     result = analyse_tire_stints(stints, laps)
@@ -236,3 +238,43 @@ async def test_f1_driver_compare_tool():
     finally:
         patcher.stop()
     assert parsed["avg_pace_diff_a_minus_b"] == -2.0
+
+
+# ─────────────────────── drop_in_laps ───────────────────────
+
+
+def test_drop_in_laps_removes_matching_driver_lap_pairs():
+    laps = [
+        {"driver_number": 1, "lap_number": 10, "lap_duration": 117.0},
+        {"driver_number": 1, "lap_number": 11, "lap_duration": 90.0},
+        {"driver_number": 2, "lap_number": 10, "lap_duration": 91.0},
+    ]
+    pit_stops = [{"driver_number": 1, "lap_number": 10}]
+    out = drop_in_laps(laps, pit_stops)
+    assert [lap["driver_number"] for lap in out] == [1, 2]
+    assert all(lap["lap_duration"] == 90.0 for lap in out[1:]) or len(out) == 2
+
+
+def test_drop_in_laps_only_same_driver_lap_is_dropped():
+    laps = [
+        {"driver_number": 1, "lap_number": 10, "lap_duration": 117.0},
+        {"driver_number": 2, "lap_number": 10, "lap_duration": 91.0},
+    ]
+    out = drop_in_laps(laps, [{"driver_number": 1, "lap_number": 10}])
+    assert len(out) == 1 and out[0]["driver_number"] == 2
+
+
+def test_drop_in_laps_no_stops_and_incomplete_stops_pass_through():
+    laps = [{"driver_number": 1, "lap_number": 5, "lap_duration": 90.0}]
+    assert drop_in_laps(laps, []) is laps
+    assert drop_in_laps(laps, [{"driver_number": None, "lap_number": 5}]) is laps
+    assert drop_in_laps(laps, [{"driver_number": 1, "lap_number": None}]) is laps
+
+
+def test_render_pace_chart_descending_metrics():
+    rows = {1: {"stdev": 0.5}, 2: {"stdev": 0.9}}
+    chart = render_pace_chart(rows, metric="stdev")
+    assert "min = 0.500" in chart and "smaller bar = smaller value" in chart
+    laps_rows = {1: {"stdev": 0.5, "laps_completed": 50}, 2: {"stdev": 0.5, "laps_completed": 40}}
+    assert "min = 40.000" in render_pace_chart(laps_rows, metric="laps_completed")
+    assert "s lap counts" not in render_pace_chart(laps_rows, metric="laps_completed")

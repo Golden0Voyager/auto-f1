@@ -43,7 +43,7 @@ def test_predict_quali_pace_normalises_across_circuits():
 
 def test_predict_quali_pace_excludes_pit_laps_and_handles_single_session():
     sessions = [{"gp": "A", "laps": [
-        _lap(1, 200.0, pit_out_time="2024-01-01T00:00:00Z"),
+        _lap(1, 200.0, is_pit_out_lap=True),
         _lap(1, 90.0),
         _lap(2, 91.0),
     ]}]
@@ -116,7 +116,7 @@ def test_pace_consistency_stats():
 
 def test_pace_consistency_skips_pit_laps_and_missing_driver():
     result = pace_consistency([
-        _lap(1, 200.0, pit_in_time="2024-01-01T00:00:00Z"),
+        _lap(1, 200.0, is_pit_out_lap=True),
         _lap(1, 90.0),
         {"lap_number": 1, "lap_duration": 80.0},
     ])
@@ -291,7 +291,7 @@ def test_get_weekend_driver_laps_surfaces_load_failure_and_skips_empty():
     assert collected[1]["error"] == "lap data unavailable upstream"
     assert collected[1]["laps"] == []
     lap = collected[2]["laps"][0]
-    assert lap["lap_duration"] == 90.0 and lap["is_pit_in_lap"] is False  # from FastF1 PitInTime
+    assert lap["lap_duration"] == 90.0 and lap["pit_in_time"] is None
 
 
 def test_get_weekend_driver_laps_handles_missing_laptime():
@@ -308,7 +308,7 @@ def test_get_weekend_driver_laps_handles_missing_laptime():
         )
     lap = collected[0]["laps"][0]
     assert lap["lap_duration"] is None
-    assert lap["is_pit_in_lap"] is True and lap["is_pit_out_lap"] is False
+    assert lap["pit_in_time"] is not None and lap["pit_out_time"] is None
 
 
 def test_compare_driver_weekend_propagates_session_error():
@@ -365,10 +365,10 @@ def test_gap_evolution_samples_and_bounds():
         for i in range(10)
     ]
     result = gap_evolution(intervals, 1, samples=4)
-    assert result["samples"] == 10
+    assert result["raw_samples"] == 10
     assert len(result["points"]) == 4
     assert result["min_gap"] == 0.0 and result["max_gap"] == 9.0
-    assert gap_evolution([], 1)["points"] == []
+    assert gap_evolution([], 1)["points"] == [] and gap_evolution([], 1)["raw_samples"] == 0
 
 
 def test_identify_weekend_format_sprint_vs_conventional():
@@ -403,7 +403,7 @@ def test_attribute_sprint_grid_pairing():
     )
     assert [r["driver_number"] for r in result["sprint_classification"]] == [1, 44]
     assert result["qualifying_classification"][0]["driver_number"] == 16
-    assert "sets the Grand Prix grid" in result["note"]
+    assert "does not set the Grand Prix grid" in result["note"]
 
 
 @pytest.mark.asyncio
@@ -474,7 +474,7 @@ async def test_meetings_tool():
     finally:
         patcher.stop()
     assert result[0]["meeting_name"] == "Bahrain"
-    client.get_meetings.assert_awaited_once_with(year=2026, country_name=None)
+    client.get_meetings.assert_awaited_once_with(year=2026)
 
 
 @pytest.mark.asyncio
