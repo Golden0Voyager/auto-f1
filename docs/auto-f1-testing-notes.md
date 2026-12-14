@@ -13,7 +13,19 @@ and end-to-end `uvx` smoke tests.
 | Full CI gate | all | `uv run pytest tests/ -q --cov=auto_f1 --cov-report=term-missing` | 163 tests, coverage ≥ 85% |
 
 > Note: `tests/test_real_api.py` calls live endpoints and will fail if OpenF1 or
-> FastF1 is unreachable. FastF1 caches downloaded sessions in `~/.fastf1_cache`.
+> FastF1 is unreachable. FastF1 caches downloaded sessions in `~/.cache/fastf1`
+> (override with `FASTF1_CACHE`).
+
+### FastF1 upstream status (Dec 2026)
+
+The FastF1 live-timing mirror (`livetiming-mirror.fastf1.dev`) currently returns
+**404** for `SessionInfo.jsonStream` across seasons (verified 2019 Monaco,
+2023 Bahrain, 2024 Monza, 2025 Monaco), raising `DataNotLoadedError` inside
+FastF1. That is an upstream outage, not an `auto_f1` regression. Affected tools
+either surface `DataNotLoadedError` or return per-session
+`error: "lap data unavailable upstream"` (`f1_driver_weekend_compare`).
+To distinguish a code bug from an outage, check whether cached sessions still
+work and inspect `SessionInfo.jsonStream` on the mirror.
 
 ## Running the Server
 

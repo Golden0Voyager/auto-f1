@@ -169,3 +169,9 @@ last 10 race-control messages. For incremental updates, pass the last message
 ```
 Aggregates positions, stints, race control, weather, best laps, overtakes, and
 computed insights into one JSON blob ready for `f1_generate_race_report`.
+
+## Parameter Bounds
+
+- `f1_quali_pace_prediction`: `last_n_rounds` is constrained to **1–24** (a full
+  F1 calendar); values outside this range return an explicit error without
+  making API requests.
