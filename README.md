@@ -202,7 +202,7 @@ uv run python tests/test_real_api.py
 
 ## Roadmap
 
-- [x] MCP Server — 41 F1 data tools, 2 resources, 2 prompts
+- [x] MCP Server — 41 F1 data tools, 1 resource + 1 resource template, 2 prompts
 - [x] Modular architecture
 - [x] Real API integration tests
 - [x] Computed analysis — overtakes, tire degradation, sectors, head-to-head
@@ -210,6 +210,12 @@ uv run python tests/test_real_api.py
 - [x] AI post-race analysis report auto-generation — report now carries computed sections (position changes, pit stops, pace consistency)
 - [x] Qualifying prediction model — `f1_quali_pace_prediction` (cross-circuit normalised pace ranking)
 - [x] Driver comparison visualization — `f1_pace_chart`, `f1_driver_weekend_compare`
+
+## Documentation
+
+- [OpenF1 API notes](docs/openf1-api-notes.md) — endpoint reference and field pitfalls
+- [Testing notes](docs/auto-f1-testing-notes.md) — 41 tools, test suites, and smoke checks
+- [Tool cookbook](docs/tool-cookbook.md) — real tool calls and sample outputs
 
 ## License
 
