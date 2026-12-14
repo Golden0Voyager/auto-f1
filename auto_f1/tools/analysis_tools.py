@@ -156,13 +156,16 @@ def register(mcp: FastMCP) -> None:
             ]
             quali_sessions.sort(key=lambda s: s.get("date_start") or "")
 
+            fetchable = [s for s in quali_sessions if s.get("session_key") is not None]
+            # Fetch laps concurrently: sequential awaits scale linearly with
+            # last_n_rounds (up to 24 round-trips) and the client already
+            # retries 429s with exponential backoff.
+            lap_lists = await asyncio.gather(
+                *(client.get_laps(s["session_key"]) for s in fetchable)
+            )
             collected: list[dict] = []
-            for session in quali_sessions:
-                session_key = session.get("session_key")
-                if session_key is None:
-                    continue
-                laps = await client.get_laps(session_key)
-                location = session.get("location") or session.get("country_name") or str(session_key)
+            for session, laps in zip(fetchable, lap_lists, strict=True):
+                location = session.get("location") or session.get("country_name") or str(session["session_key"])
                 name = session.get("session_name")
                 label = location if name == "Qualifying" else f"{location} ({name})"
                 collected.append({"gp": label, "laps": laps})

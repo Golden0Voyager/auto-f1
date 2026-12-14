@@ -173,6 +173,38 @@ async def test_f1_quali_pace_prediction_rejects_out_of_range_rounds():
         assert "error" in result
 
 @pytest.mark.asyncio
+async def test_quali_prediction_fetches_laps_concurrently():
+    import asyncio
+    import time
+
+    fn = _tool_fn("analysis", "f1_quali_pace_prediction")
+    client = AsyncMock()
+    client.get_sessions = AsyncMock(side_effect=lambda **filters: (
+        [{"meeting_key": i, "date_start": f"2026-0{i}-15T00:00:00Z"} for i in (1, 2)]
+        if filters.get("session_type") == "Race"
+        else [
+            {"meeting_key": 1, "session_key": 11, "location": "A",
+             "session_name": "Qualifying", "date_start": "2026-01-14T00:00:00Z"},
+            {"meeting_key": 2, "session_key": 12, "location": "B",
+             "session_name": "Qualifying", "date_start": "2026-02-14T00:00:00Z"},
+        ]
+    ))
+
+    async def slow_laps(session_key):
+        await asyncio.sleep(0.08)
+        return [_lap(1, 90.0)]
+
+    client.get_laps = AsyncMock(side_effect=slow_laps)
+    patcher = _patched_client(client)
+    try:
+        start = time.perf_counter()
+        await fn(2026, last_n_rounds=2)
+        elapsed = time.perf_counter() - start
+    finally:
+        patcher.stop()
+    assert elapsed < 0.13, f"expected concurrent fetches (<0.13s), got {elapsed:.3f}s"
+
+@pytest.mark.asyncio
 async def test_f1_quali_pace_prediction_tool():
     fn = _tool_fn("analysis", "f1_quali_pace_prediction")
     client = AsyncMock()

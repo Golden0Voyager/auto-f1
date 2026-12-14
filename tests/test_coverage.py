@@ -440,6 +440,17 @@ class TestFastF1Client:
         mock_f1.get_session.assert_called_once_with(2024, "Monaco", "R")
         session.load.assert_called_once()
 
+    @patch("auto_f1.clients.fastf1_client.fastf1")
+    def test_get_session_laps_only_skips_other_channels(self, mock_f1):
+        from auto_f1.clients.fastf1_client import get_session
+
+        session = MagicMock()
+        mock_f1.get_session.return_value = session
+        get_session(2024, "Monaco", "Q", laps_only=True)
+        session.load.assert_called_once_with(
+            laps=True, telemetry=False, weather=False, messages=False
+        )
+
     @pytest.mark.parametrize(
         "fn_name, attr, data",
         [
@@ -731,7 +742,23 @@ class TestOpenF1Tools:
 
     async def test_f1_driver_laps(self):
         result, _ = await self._call("f1_driver_laps", {"get_laps": [{"lap": 1}, {"lap": 2}]}, 123, 44)
-        assert len(json.loads(result)) == 2
+        parsed = json.loads(result)
+        assert len(parsed["laps"]) == 2 and parsed["truncated"] is False
+
+    async def test_f1_driver_laps_reports_truncation(self):
+        rows = [{"lap": i} for i in range(60)]
+        result, _ = await self._call("f1_driver_laps", {"get_laps": rows}, 123, 44)
+        parsed = json.loads(result)
+        assert len(parsed["laps"]) == 50 and parsed["total"] == 60 and parsed["truncated"] is True
+        full, _ = await self._call("f1_driver_laps", {"get_laps": rows}, 123, 44, limit=None)
+        parsed_full = json.loads(full)
+        assert len(parsed_full["laps"]) == 60 and parsed_full["truncated"] is False
+
+    async def test_bounded_rejects_negative_limit(self):
+        from auto_f1.tools.openf1_tools import _bounded
+
+        with pytest.raises(ValueError, match="limit"):
+            _bounded([{"lap": 1}], -1, "laps")
 
     async def test_f1_tire_strategy(self):
         result, _ = await self._call("f1_tire_strategy", {"get_stints": [{"compound": "Soft"}]}, 123)
@@ -743,7 +770,8 @@ class TestOpenF1Tools:
 
     async def test_f1_weather(self):
         result, _ = await self._call("f1_weather", {"get_weather": [{"temp": 30}] * 15}, 123)
-        assert len(json.loads(result)) == 10
+        parsed = json.loads(result)
+        assert len(parsed["samples"]) == 10 and parsed["total"] == 15 and parsed["truncated"] is True
 
     async def test_f1_drivers(self):
         result, _ = await self._call("f1_drivers", {"get_drivers": [{"name": "VER"}]}, 123)
@@ -759,7 +787,8 @@ class TestOpenF1Tools:
 
     async def test_f1_team_radio(self):
         result, _ = await self._call("f1_team_radio", {"get_team_radio": [{"clip": "r1"}]}, 123, driver_number=44)
-        assert len(json.loads(result)) == 1
+        parsed = json.loads(result)
+        assert len(parsed["clips"]) == 1 and parsed["truncated"] is False
 
     async def test_f1_race_summary_prompt(self):
         fn = self._make("f1_race_summary_prompt")
