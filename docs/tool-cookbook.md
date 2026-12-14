@@ -170,6 +170,15 @@ last 10 race-control messages. For incremental updates, pass the last message
 Aggregates positions, stints, race control, weather, best laps, overtakes, and
 computed insights into one JSON blob ready for `f1_generate_race_report`.
 
+## 13. Pre-OpenF1 history (1950+)
+
+```json
+{"name": "f1_archive_results", "arguments": {"year": 2019, "round": 4}}
+```
+Returns 20 compact results (`position`, `driver`, `team`, `grid`, `laps`,
+`status`, `time`, `points`). `f1_archive_qualifying` returns Q1/Q2/Q3 times,
+and `f1_archive_laps(year, round, driver_id="max_verstappen")` returns all 57
+laps paginated from Jolpica-F1.
 ## Parameter Bounds
 
 - `f1_quali_pace_prediction`: `last_n_rounds` is constrained to **1–24** (a full
