@@ -216,6 +216,40 @@ class TestOpenF1Client:
                 await call(client)
                 m.assert_called_once_with(path, expected_params)
 
+    async def test_get_meetings(self):
+        await self._check(lambda c: c.get_meetings(year=2026), "/meetings", {"year": 2026})
+
+    async def test_get_meetings_without_year_and_with_filter(self):
+        await self._check(lambda c: c.get_meetings(), "/meetings", {})
+        await self._check(
+            lambda c: c.get_meetings(year=2026, country_name="Italy"),
+            "/meetings", {"country_name": "Italy", "year": 2026},
+        )
+
+    async def test_get_overtakes(self):
+        await self._check(lambda c: c.get_overtakes(123), "/overtakes", {"session_key": 123})
+        await self._check(
+            lambda c: c.get_overtakes(123, driver_number=1),
+            "/overtakes", {"session_key": 123, "overtaking_driver_number": 1},
+        )
+
+    async def test_get_pit_stops(self):
+        await self._check(lambda c: c.get_pit_stops(123), "/pit", {"session_key": 123})
+        await self._check(
+            lambda c: c.get_pit_stops(123, driver_number=1),
+            "/pit", {"session_key": 123, "driver_number": 1},
+        )
+
+    async def test_get_intervals(self):
+        await self._check(lambda c: c.get_intervals(123), "/intervals", {"session_key": 123})
+        await self._check(
+            lambda c: c.get_intervals(123, driver_number=1),
+            "/intervals", {"session_key": 123, "driver_number": 1},
+        )
+
+    async def test_get_session_result(self):
+        await self._check(lambda c: c.get_session_result(123), "/session_result", {"session_key": 123})
+
     async def test_get_sessions(self):
         await self._check(lambda c: c.get_sessions(year=2025), "/sessions", {"year": 2025})
 
@@ -305,7 +339,8 @@ class TestOpenF1Client:
     async def test_get_latest_race_session_found(self):
         from auto_f1.clients.openf1 import OpenF1Client
 
-        sessions = [{"date_start": "2025-06-01", "name": "R1"}, {"date_start": "2025-03-01", "name": "R2"}]
+        sessions = [{"date_start": "2025-06-01", "name": "R1", "session_type": "Race", "session_name": "Race"},
+                    {"date_start": "2025-03-01", "name": "R2", "session_type": "Race", "session_name": "Race"}]
         async with OpenF1Client() as client:
             with patch.object(client, "get_sessions", new_callable=AsyncMock, return_value=sessions):
                 assert (await client.get_latest_race_session())["name"] == "R1"
@@ -322,14 +357,36 @@ class TestOpenF1Client:
 
         future = datetime.now(UTC).replace(year=datetime.now(UTC).year + 1).isoformat().replace("+00:00", "Z")
         async with OpenF1Client() as client:
-            with patch.object(client, "get_sessions", new_callable=AsyncMock, return_value=[{"date_start": future, "name": "Next"}]):
+            with patch.object(client, "get_sessions", new_callable=AsyncMock, return_value=[{"date_start": future, "name": "Next", "session_type": "Race", "session_name": "Race"}]):
                 assert (await client.get_next_race())["name"] == "Next"
+
+    async def test_get_next_race_skips_sprint(self):
+        """Sprints share session_type="Race"; only the Grand Prix is "next race"."""
+        from auto_f1.clients.openf1 import OpenF1Client
+
+        year = datetime.now(UTC).year
+        sprint = {"session_type": "Race", "session_name": "Sprint", "date_start": f"{year}-12-20T03:00:00Z"}
+        gp = {"session_type": "Race", "session_name": "Race", "date_start": f"{year}-12-22T13:00:00Z"}
+
+        async with OpenF1Client() as client:
+            with patch.object(client, "get_sessions", new_callable=AsyncMock, return_value=[sprint, gp]):
+                assert (await client.get_next_race())["session_name"] == "Race"
+
+    async def test_get_latest_race_session_skips_sprint(self):
+        from auto_f1.clients.openf1 import OpenF1Client
+
+        sprint = {"session_type": "Race", "session_name": "Sprint", "date_start": "2026-12-10T03:00:00Z"}
+        gp = {"session_type": "Race", "session_name": "Race", "date_start": "2026-12-06T13:00:00Z"}
+
+        async with OpenF1Client() as client:
+            with patch.object(client, "get_sessions", new_callable=AsyncMock, return_value=[sprint, gp]):
+                assert (await client.get_latest_race_session())["session_name"] == "Race"
 
     async def test_get_next_race_not_found(self):
         from auto_f1.clients.openf1 import OpenF1Client
 
         async with OpenF1Client() as client:
-            with patch.object(client, "get_sessions", new_callable=AsyncMock, return_value=[{"date_start": "2000-01-01T00:00:00Z"}]):
+            with patch.object(client, "get_sessions", new_callable=AsyncMock, return_value=[{"date_start": "2000-01-01T00:00:00Z", "session_type": "Race", "session_name": "Race"}]):
                 assert await client.get_next_race() is None
 
     async def test_get_next_race_cross_year(self):
@@ -343,8 +400,8 @@ class TestOpenF1Client:
         async def fake_get_sessions(**filters):
             calls.append(filters)
             if filters["year"] == year:
-                return [{"date_start": "2000-01-01T00:00:00+00:00", "name": "Past"}]
-            return [{"date_start": future, "name": "NextSeason"}]
+                return [{"date_start": "2000-01-01T00:00:00+00:00", "name": "Past", "session_type": "Race", "session_name": "Race"}]
+            return [{"date_start": future, "name": "NextSeason", "session_type": "Race", "session_name": "Race"}]
 
         async with OpenF1Client() as client:
             with patch.object(client, "get_sessions", side_effect=fake_get_sessions):
@@ -357,7 +414,7 @@ class TestOpenF1Client:
 
         future = datetime.now(UTC).replace(year=datetime.now(UTC).year + 1, month=3, day=1).isoformat()
         async with OpenF1Client() as client:
-            with patch.object(client, "get_sessions", new_callable=AsyncMock, return_value=[{"date_start": future, "name": "Next"}]):
+            with patch.object(client, "get_sessions", new_callable=AsyncMock, return_value=[{"date_start": future, "name": "Next", "session_type": "Race", "session_name": "Race"}]):
                 assert (await client.get_next_race())["name"] == "Next"
 
 

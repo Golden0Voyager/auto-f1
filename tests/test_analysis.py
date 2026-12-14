@@ -78,7 +78,7 @@ def test_analyse_tire_stints_degradation_and_pit_stop():
     ]
     laps = (
         _laps(1, [90, 90, 90, 91, 91, 93, 92, 92, 92, 92], start=1)
-        + [{"driver_number": 1, "lap_number": 11, "lap_duration": 130, "is_pit_in_lap": True}]
+        + [{"driver_number": 1, "lap_number": 11, "lap_duration": 130, "pit_in_time": "2024-01-01T00:00:00Z"}]
         + _laps(1, [92, 92], start=12)
     )
     result = analyse_tire_stints(stints, laps)
@@ -111,10 +111,10 @@ def test_analyse_tire_stints_no_laps():
 
 def test_best_sectors_overall_and_per_driver():
     laps = [
-        {"driver_number": 1, "lap_number": 3, "lap_duration": 90.0, "sector_1": 30.0, "sector_2": 35.0, "i1_speed": 310, "st_speed": 320},
-        {"driver_number": 1, "lap_number": 4, "lap_duration": 95.0, "sector_1": 31.0, "i1_speed": 300},
-        {"driver_number": 44, "lap_number": 4, "lap_duration": 91.0, "sector_1": 29.0, "sector_2": None, "i1_speed": 305},
-        {"driver_number": None, "lap_number": 5, "lap_duration": 80.0, "sector_1": 1.0},
+        {"driver_number": 1, "lap_number": 3, "lap_duration": 90.0, "duration_sector_1": 30.0, "duration_sector_2": 35.0, "i1_speed": 310, "st_speed": 320},
+        {"driver_number": 1, "lap_number": 4, "lap_duration": 95.0, "duration_sector_1": 31.0, "i1_speed": 300},
+        {"driver_number": 44, "lap_number": 4, "lap_duration": 91.0, "duration_sector_1": 29.0, "duration_sector_2": None, "i1_speed": 305},
+        {"driver_number": None, "lap_number": 5, "lap_duration": 80.0, "duration_sector_1": 1.0},
     ]
     result = best_sectors(laps)
     assert result["overall_best_sector"]["sector_1"]["driver_number"] == 44
@@ -207,7 +207,7 @@ async def test_f1_pit_analysis_tool():
 async def test_f1_sector_best_tool():
     fn = _tool_fn("f1_sector_best")
     mock_client = _mock_client(get_laps=[
-        {"driver_number": 1, "lap_number": 1, "lap_duration": 90.0, "sector_1": 30.0}
+        {"driver_number": 1, "lap_number": 1, "lap_duration": 90.0, "duration_sector_1": 30.0}
     ])
     patcher = _patched_client(mock_client)
     try:

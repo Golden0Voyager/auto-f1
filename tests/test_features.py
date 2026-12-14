@@ -43,7 +43,7 @@ def test_predict_quali_pace_normalises_across_circuits():
 
 def test_predict_quali_pace_excludes_pit_laps_and_handles_single_session():
     sessions = [{"gp": "A", "laps": [
-        _lap(1, 200.0, is_pit_in_lap=True),
+        _lap(1, 200.0, pit_out_time="2024-01-01T00:00:00Z"),
         _lap(1, 90.0),
         _lap(2, 91.0),
     ]}]
@@ -116,7 +116,7 @@ def test_pace_consistency_stats():
 
 def test_pace_consistency_skips_pit_laps_and_missing_driver():
     result = pace_consistency([
-        _lap(1, 200.0, is_pit_out_lap=True),
+        _lap(1, 200.0, pit_in_time="2024-01-01T00:00:00Z"),
         _lap(1, 90.0),
         {"lap_number": 1, "lap_duration": 80.0},
     ])
@@ -291,7 +291,7 @@ def test_get_weekend_driver_laps_surfaces_load_failure_and_skips_empty():
     assert collected[1]["error"] == "lap data unavailable upstream"
     assert collected[1]["laps"] == []
     lap = collected[2]["laps"][0]
-    assert lap["lap_duration"] == 90.0 and lap["is_pit_in_lap"] is False
+    assert lap["lap_duration"] == 90.0 and lap["is_pit_in_lap"] is False  # from FastF1 PitInTime
 
 
 def test_get_weekend_driver_laps_handles_missing_laptime():
@@ -317,3 +317,230 @@ def test_compare_driver_weekend_propagates_session_error():
     )
     entry = result["sessions"][0]
     assert entry["laps"] == 0 and entry["error"] == "lap data unavailable upstream"
+
+
+# ─────────────────────── official overtakes / pit / intervals ───────────────────────
+
+
+def test_summarize_official_overtakes_counts_pairs():
+    from auto_f1.analysis import summarize_official_overtakes
+
+    records = [
+        {"overtaking_driver_number": 1, "overtaken_driver_number": 44, "position": 2},
+        {"overtaking_driver_number": 1, "overtaken_driver_number": 44, "position": 2},
+        {"overtaking_driver_number": 16, "overtaken_driver_number": 1, "position": 1},
+        {"overtaking_driver_number": None, "overtaken_driver_number": 4},
+    ]
+    result = summarize_official_overtakes(records)
+    assert result["total_overtakes"] == 4  # the malformed record still counts as a row
+    assert result["per_driver"][1] == {"overtakes_made": 2, "times_overtaken": 1}
+    assert result["head_to_head"][0] == {"overtaking": 1, "overtaken": 44, "count": 2}
+    assert 4 not in result["per_driver"]  # incomplete record ignored
+
+
+def test_summarize_pit_stops_durations():
+    from auto_f1.analysis import summarize_pit_stops
+
+    result = summarize_pit_stops([
+        {"driver_number": 1, "lap_number": 20, "pit_duration": 23.5, "stop_duration": 2.1,
+         "lane_duration": 21.4},
+        {"driver_number": 1, "lap_number": 40, "pit_duration": 24.5, "stop_duration": None,
+         "lane_duration": None},
+        {"driver_number": 44, "lap_number": 15, "pit_duration": None},
+        {"driver_number": None, "pit_duration": 20.0},
+    ])
+    one = result["drivers"][1]
+    assert one["stops_count"] == 2
+    assert one["avg_pit_duration"] == 24.0
+    assert one["total_pit_duration"] == 48.0
+    assert result["drivers"][44]["avg_pit_duration"] is None
+    assert None not in result["drivers"]
+
+
+def test_gap_evolution_samples_and_bounds():
+    from auto_f1.analysis import gap_evolution
+
+    intervals = [
+        {"driver_number": 1, "date": f"t{i}", "gap_to_leader": float(i), "interval": 0.5}
+        for i in range(10)
+    ]
+    result = gap_evolution(intervals, 1, samples=4)
+    assert result["samples"] == 10
+    assert len(result["points"]) == 4
+    assert result["min_gap"] == 0.0 and result["max_gap"] == 9.0
+    assert gap_evolution([], 1)["points"] == []
+
+
+def test_identify_weekend_format_sprint_vs_conventional():
+    from auto_f1.analysis import identify_weekend_format
+
+    sprint = identify_weekend_format([
+        {"session_name": "Practice 1", "session_key": 1, "date_start": "2026-03-13T03:30:00Z", "meeting_key": 9},
+        {"session_name": "Sprint Qualifying", "session_key": 2, "date_start": "2026-03-13T07:30:00Z"},
+        {"session_name": "Sprint", "session_key": 3, "date_start": "2026-03-14T03:00:00Z"},
+        {"session_name": "Qualifying", "session_key": 4, "date_start": "2026-03-14T07:00:00Z"},
+        {"session_name": "Race", "session_key": 5, "date_start": "2026-03-15T07:00:00Z"},
+    ])
+    assert sprint["format"] == "sprint" and sprint["session_count"] == 5
+    assert sprint["meeting_key"] == 9
+    assert [s["session_name"] for s in sprint["sessions"]][1] == "Sprint Qualifying"
+
+    conventional = identify_weekend_format([
+        {"session_name": "Practice 1"}, {"session_name": "Qualifying"}, {"session_name": "Race"},
+    ])
+    assert conventional["format"] == "conventional"
+    assert identify_weekend_format([])["format"] == "conventional"
+
+
+def test_attribute_sprint_grid_pairing():
+    from auto_f1.analysis import attribute_sprint_grid
+
+    result = attribute_sprint_grid(
+        [{"position": 2, "driver_number": 44, "points": 7, "dnf": False},
+         {"position": 1, "driver_number": 1, "points": 8, "dnf": False},
+         {"position": None, "driver_number": 16}],
+        [{"position": 1, "driver_number": 16, "points": 0, "dnf": False}],
+    )
+    assert [r["driver_number"] for r in result["sprint_classification"]] == [1, 44]
+    assert result["qualifying_classification"][0]["driver_number"] == 16
+    assert "sets the Grand Prix grid" in result["note"]
+
+
+@pytest.mark.asyncio
+async def test_official_overtakes_tool():
+    fn = _tool_fn("analysis", "f1_official_overtakes")
+    client = AsyncMock(get_overtakes=AsyncMock(return_value=[
+        {"overtaking_driver_number": 1, "overtaken_driver_number": 44},
+    ]))
+    patcher = _patched_client(client)
+    try:
+        result = json.loads(await fn(123))
+    finally:
+        patcher.stop()
+    assert result["total_overtakes"] == 1
+
+
+@pytest.mark.asyncio
+async def test_pit_stop_durations_tool():
+    fn = _tool_fn("analysis", "f1_pit_stop_durations")
+    client = AsyncMock(get_pit_stops=AsyncMock(return_value=[
+        {"driver_number": 1, "lap_number": 20, "pit_duration": 23.0},
+    ]))
+    patcher = _patched_client(client)
+    try:
+        result = json.loads(await fn(123))
+    finally:
+        patcher.stop()
+    assert result["drivers"]["1"]["avg_pit_duration"] == 23.0
+
+
+@pytest.mark.asyncio
+async def test_gap_evolution_tool():
+    fn = _tool_fn("analysis", "f1_gap_evolution")
+    client = AsyncMock(get_intervals=AsyncMock(return_value=[
+        {"driver_number": 1, "date": "t1", "gap_to_leader": 1.0},
+    ]))
+    patcher = _patched_client(client)
+    try:
+        result = json.loads(await fn(123, 1))
+    finally:
+        patcher.stop()
+    assert result["driver_number"] == 1 and result["points"]
+
+
+@pytest.mark.asyncio
+async def test_session_classification_tool():
+    fn = _tool_fn("analysis", "f1_session_classification")
+    client = AsyncMock(get_session_result=AsyncMock(return_value=[
+        {"position": 1, "driver_number": 1, "points": 25},
+    ]))
+    patcher = _patched_client(client)
+    try:
+        result = json.loads(await fn(123))
+    finally:
+        patcher.stop()
+    assert result[0]["points"] == 25
+
+
+@pytest.mark.asyncio
+async def test_meetings_tool():
+    fn = _tool_fn("analysis", "f1_meetings")
+    client = AsyncMock(get_meetings=AsyncMock(return_value=[
+        {"meeting_key": 1, "meeting_name": "Bahrain"},
+    ]))
+    patcher = _patched_client(client)
+    try:
+        result = json.loads(await fn(2026))
+    finally:
+        patcher.stop()
+    assert result[0]["meeting_name"] == "Bahrain"
+    client.get_meetings.assert_awaited_once_with(year=2026, country_name=None)
+
+
+@pytest.mark.asyncio
+async def test_weekend_format_tool():
+    fn = _tool_fn("analysis", "f1_weekend_format")
+    client = AsyncMock(get_sessions=AsyncMock(return_value=[
+        {"session_name": "Sprint", "session_key": 1, "date_start": "2026-03-14T03:00:00Z"},
+        {"session_name": "Race", "session_key": 2, "date_start": "2026-03-15T03:00:00Z"},
+    ]))
+    patcher = _patched_client(client)
+    try:
+        result = json.loads(await fn(1280))
+    finally:
+        patcher.stop()
+    assert result["format"] == "sprint"
+
+
+@pytest.mark.asyncio
+async def test_sprint_grid_effect_tool_and_non_sprint():
+    fn = _tool_fn("analysis", "f1_sprint_grid_effect")
+    client = AsyncMock()
+    client.get_sessions = AsyncMock(return_value=[
+        {"session_name": "Sprint", "session_key": 1},
+        {"session_name": "Qualifying", "session_key": 2},
+    ])
+    client.get_session_result = AsyncMock(side_effect=[
+        [{"position": 1, "driver_number": 1}],
+        [{"position": 1, "driver_number": 16}],
+    ])
+    patcher = _patched_client(client)
+    try:
+        result = json.loads(await fn(1280))
+    finally:
+        patcher.stop()
+    assert result["sprint_classification"][0]["driver_number"] == 1
+    assert result["qualifying_classification"][0]["driver_number"] == 16
+
+    conventional = AsyncMock(get_sessions=AsyncMock(return_value=[{"session_name": "Race"}]))
+    patcher = _patched_client(conventional)
+    try:
+        result = json.loads(await fn(999))
+    finally:
+        patcher.stop()
+    assert result["error"] == "not a sprint weekend"
+
+
+@pytest.mark.asyncio
+async def test_quali_prediction_includes_sprint_when_asked():
+    fn = _tool_fn("analysis", "f1_quali_pace_prediction")
+    client = AsyncMock()
+    client.get_sessions = AsyncMock(side_effect=lambda **filters: (
+        [{"meeting_key": 1, "date_start": "2026-03-15T00:00:00Z"}]
+        if filters.get("session_type") == "Race"
+        else [
+            {"meeting_key": 1, "session_key": 11, "location": "Shanghai",
+             "session_name": "Qualifying", "date_start": "2026-03-14T00:00:00Z"},
+            {"meeting_key": 1, "session_key": 12, "location": "Shanghai",
+             "session_name": "Sprint Qualifying", "date_start": "2026-03-13T00:00:00Z"},
+        ]
+    ))
+    client.get_laps = AsyncMock(return_value=[_lap(1, 90.0), _lap(44, 91.0)])
+    patcher = _patched_client(client)
+    try:
+        result = json.loads(await fn(2026, include_sprint_qualifying=True))
+    finally:
+        patcher.stop()
+    assert result["sessions"] == 2
+    labels = result["ranking"][0]["best_laps"]
+    assert "Shanghai" in labels and "Shanghai (Sprint Qualifying)" in labels
