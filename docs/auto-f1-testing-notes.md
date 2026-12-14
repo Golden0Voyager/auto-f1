@@ -10,22 +10,26 @@ and end-to-end `uvx` smoke tests.
 | Unit + integration | `tests/test_analysis.py` | `uv run pytest tests/test_analysis.py -q` | Pure analysis functions + tool wrappers |
 | Coverage | `tests/test_coverage.py` | `uv run pytest tests/test_coverage.py -q --cov=auto_f1` | OpenF1/FastF1 clients, report formatting, resources, server |
 | Live API | `tests/test_real_api.py` | `uv run python tests/test_real_api.py` | Real OpenF1 + FastF1 endpoints, MCP wiring |
-| Full CI gate | all | `uv run pytest tests/ -q --cov=auto_f1 --cov-report=term-missing` | 163 tests, coverage ≥ 85% |
+| Full CI gate | all | `uv run pytest tests/ -q --cov=auto_f1 --cov-report=term-missing` | 164 tests, coverage ≥ 85% |
 
 > Note: `tests/test_real_api.py` calls live endpoints and will fail if OpenF1 or
 > FastF1 is unreachable. FastF1 caches downloaded sessions in `~/.cache/fastf1`
 > (override with `FASTF1_CACHE`).
 
-### FastF1 upstream status (Dec 2026)
+### FastF1 archive access (Dec 2026)
 
-The FastF1 live-timing mirror (`livetiming-mirror.fastf1.dev`) currently returns
-**404** for `SessionInfo.jsonStream` across seasons (verified 2019 Monaco,
-2023 Bahrain, 2024 Monza, 2025 Monaco), raising `DataNotLoadedError` inside
-FastF1. That is an upstream outage, not an `auto_f1` regression. Affected tools
-either surface `DataNotLoadedError` or return per-session
-`error: "lap data unavailable upstream"` (`f1_driver_weekend_compare`).
-To distinguish a code bug from an outage, check whether cached sessions still
-work and inspect `SessionInfo.jsonStream` on the mirror.
+Since ~2026-10-15, Formula 1 requires an **F1TV Access/Pro/Premium account**
+for live-timing archive requests (`livetiming.formula1.com/static/*` returns
+**401**; the public mirror `livetiming-mirror.fastf1.dev` returns **404** and
+does not rehost data). This is a platform/auth change, not an `auto_f1`
+regression — uncached FastF1 calls raise `DataNotLoadedError` (or return
+per-session `error: "lap data unavailable upstream"` from
+`f1_driver_weekend_compare`).
+
+**Recovery path** (not yet adopted): upgrade `fastf1` to **≥ 3.9.0** (auth
+support added in v3.9.0; 3.10.0 is latest) and authenticate with F1TV
+credentials (`fastf1.AuthManager` / `F1_USERNAME` + `F1_PASSWORD`). Until then,
+only previously cached FastF1 sessions (in `~/.cache/fastf1`) are readable.
 
 ## Running the Server
 
