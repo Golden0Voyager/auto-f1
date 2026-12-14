@@ -85,3 +85,7 @@ curl -s https://pypi.org/pypi/auto-f1-mcp/json | \
 `.github/workflows/publish-mcp.yml`：cosign 验签 + mcp-publisher OIDC 发布
 
 **任何门禁失败都先排查依赖漂移**（`uv lock --upgrade-package <pkg>` 解不动的 CVE 加 ignore 并注释原因），不要绕过。
+
+- **OpenF1 字段陷阱（已实测）**：`/laps` 的计时段字段是 `duration_sector_1/2/3`（不是 `sector_1`）；**没有** `is_pit_in_lap`/`is_pit_out_lap`，进出站靠 `pit_in_time`/`pit_out_time` 时间戳；被删圈带 `deleted=True`，必须排除。写夹具时用真实字段名，否则 mock 全绿而真实数据为空。
+- **Sprint 与 Race 同属 `session_type="Race"`**：区分只能靠 `session_name`（`Race` vs `Sprint`）。任何「最近/下一场正赛」查询都要用 `is_grand_prix()` 过滤，否则会拿到冲刺赛。
+- **优先用官方端点而非推断**：`/overtakes`（官方超车）、`/pit`（实测停站时长）、`/session_result`（权威成绩）优于从 positions/laps/stints 推断。

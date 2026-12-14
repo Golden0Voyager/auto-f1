@@ -82,6 +82,13 @@ Auto F1 是一个 MCP (Model Context Protocol) 服务器，为 AI 智能体提�
 | `f1_pace_consistency` | 每位车手正赛节奏的均值/标准差/极差 |
 | `f1_pace_chart` | 每位车手正赛节奏的 Unicode 柱状图 |
 | `f1_driver_weekend_compare` | 单个车手 FP → Q → R 的节奏变化（FastF1） |
+| `f1_official_overtakes` | 官方超越记录与两两对决统计 |
+| `f1_pit_stop_durations` | 实测停站时长（pit/stop/lane） |
+| `f1_gap_evolution` | 单车手与领先者差距的等距采样趋势 |
+| `f1_session_classification` | 权威成绩 — 积分、差距、DNF/DNS/DSQ |
+| `f1_meetings` | 赛季分站周末元数据 |
+| `f1_weekend_format` | 周末赛程与赛制（冲刺/常规） |
+| `f1_sprint_grid_effect` | 冲刺成绩及其对正赛发车顺位的影响 |
 
 ### 报告工具
 
@@ -196,7 +203,7 @@ uv run python tests/test_real_api.py
 
 ## 路线图
 
-- [x] MCP 服务器 — 34 个 F1 数据工具、2 资源、2 提示词
+- [x] MCP 服务器 — 41 个 F1 数据工具、2 资源、2 提示词
 - [x] 模块化架构
 - [x] 真实 API 集成测试
 - [x] 计算分析 — 超车、轮胎衰减、计时段、双车手对比

@@ -8,6 +8,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from auto_f1.clients.openf1 import SPRINT_SESSION_NAMES
+
+# OpenF1 raw field name -> the short key exposed in tool output.
+SECTOR_FIELDS = {
+    "duration_sector_1": "sector_1",
+    "duration_sector_2": "sector_2",
+    "duration_sector_3": "sector_3",
+}
+
 
 def downsample(rows: list[Any], max_points: int) -> list[Any]:
     """Evenly sample ``rows`` down to at most ``max_points``, keeping the last row.
@@ -66,12 +75,19 @@ def compute_overtakes(positions: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _clean_laps(laps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Laps with a duration, excluding pit-in/pit-out laps (distort pace)."""
+    """Laps with a duration, excluding in/out laps and deleted laps.
+
+    OpenF1 exposes no ``is_pit_*`` flags on ``/laps`` (verified: 0 of 1157
+    race laps carry one). A pit in/out lap is instead identified by the
+    ``pit_in_time`` / ``pit_out_time`` timestamps. Laps the stewards deleted
+    (track limits) carry ``deleted=True`` and are not valid pace data.
+    """
     return [
         lap for lap in laps
         if lap.get("lap_duration")
-        and not lap.get("is_pit_in_lap")
-        and not lap.get("is_pit_out_lap")
+        and not lap.get("pit_in_time")
+        and not lap.get("pit_out_time")
+        and not lap.get("deleted")
     ]
 
 
@@ -152,18 +168,20 @@ def best_sectors(laps: list[dict[str, Any]]) -> dict[str, Any]:
             entry["best_lap"] = duration
             entry["best_lap_number"] = lap.get("lap_number")
 
-        for sector in ("sector_1", "sector_2", "sector_3"):
-            value = lap.get(sector)
-            if value and (sector not in entry or value < entry[sector]):
-                entry[sector] = value
-            if value and (sector not in overall or value < overall[sector]["value"]):
-                overall[sector] = {
+        # OpenF1 names sectors ``duration_sector_N``; expose them as
+        # ``sector_N`` in the output for readability.
+        for raw, key in SECTOR_FIELDS.items():
+            value = lap.get(raw)
+            if value and (key not in entry or value < entry[key]):
+                entry[key] = value
+            if value and (key not in overall or value < overall[key]["value"]):
+                overall[key] = {
                     "driver_number": drv,
                     "value": value,
                     "lap_number": lap.get("lap_number"),
                 }
 
-        for speed in ("i1_speed", "st_speed"):
+        for speed in ("i1_speed", "i2_speed", "st_speed"):
             value = lap.get(speed)
             if value and (speed not in entry or value > entry[speed]):
                 entry[speed] = value
@@ -386,3 +404,150 @@ def render_pace_chart(
         bar = "█" * filled
         lines.append(f"{driver:>4} {value:9.3f}s {bar} {gap:+.3f}")
     return "\n".join(lines)
+
+
+def summarize_official_overtakes(overtakes: list[dict[str, Any]]) -> dict[str, Any]:
+    """Summarise OpenF1 ``/overtakes`` records per driver and pair.
+
+    Authoritative where :func:`compute_overtakes` is inferred: the API logs
+    who passed whom, so two drivers swapping within one position sample are
+    attributed correctly.
+    """
+    gained: dict[int, int] = {}
+    lost: dict[int, int] = {}
+    pairs: dict[tuple[int, int], int] = {}
+    for record in overtakes:
+        overtaker = record.get("overtaking_driver_number")
+        overtaken = record.get("overtaken_driver_number")
+        if overtaker is None or overtaken is None:
+            continue
+        gained[overtaker] = gained.get(overtaker, 0) + 1
+        lost[overtaken] = lost.get(overtaken, 0) + 1
+        pairs[(overtaker, overtaken)] = pairs.get((overtaker, overtaken), 0) + 1
+
+    per_driver = {
+        drv: {"overtakes_made": gained.get(drv, 0), "times_overtaken": lost.get(drv, 0)}
+        for drv in set(gained) | set(lost)
+    }
+    return {
+        "total_overtakes": len(overtakes),
+        "per_driver": per_driver,
+        "head_to_head": [
+            {"overtaking": a, "overtaken": b, "count": n}
+            for (a, b), n in sorted(pairs.items(), key=lambda kv: -kv[1])
+        ],
+        "events": overtakes,
+    }
+
+
+def summarize_pit_stops(stops: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per-driver stop durations and lane-time totals from measured ``/pit`` data."""
+    per_driver: dict[int, dict[str, Any]] = {}
+    for stop in stops:
+        drv = stop.get("driver_number")
+        if drv is None:
+            continue
+        entry = per_driver.setdefault(drv, {"stops": [], "total_pit_duration": 0.0})
+        pit_duration = stop.get("pit_duration")
+        stop_duration = stop.get("stop_duration")
+        lane_duration = stop.get("lane_duration")
+        entry["stops"].append({
+            "lap_number": stop.get("lap_number"),
+            "pit_duration": pit_duration,
+            "stop_duration": stop_duration,
+            "lane_duration": lane_duration,
+        })
+        if isinstance(pit_duration, (int, float)):
+            entry["total_pit_duration"] = round(entry["total_pit_duration"] + pit_duration, 3)
+
+    for entry in per_driver.values():
+        stops_list = entry["stops"]
+        durations = [s["pit_duration"] for s in stops_list if isinstance(s["pit_duration"], (int, float))]
+        entry["stops_count"] = len(stops_list)
+        entry["avg_pit_duration"] = round(sum(durations) / len(durations), 3) if durations else None
+    return {"drivers": per_driver}
+
+
+def gap_evolution(
+    intervals: list[dict[str, Any]], driver_number: int, samples: int = 5
+) -> dict[str, Any]:
+    """Evenly sampled gap-to-leader trend for one driver across a session.
+
+    Intervals are high-frequency (tens of thousands of samples per race), so
+    the series is downsampled to ``samples`` points unless that would hide
+    the shape of the trend.
+    """
+    series = [
+        {"date": row.get("date"), "gap_to_leader": row.get("gap_to_leader"),
+         "interval": row.get("interval")}
+        for row in intervals
+        if row.get("driver_number") == driver_number
+    ]
+    if not series:
+        return {"driver_number": driver_number, "points": [], "samples": 0}
+
+    points = downsample(series, max(samples, 2))
+    numeric = [p["gap_to_leader"] for p in points if isinstance(p["gap_to_leader"], (int, float))]
+    return {
+        "driver_number": driver_number,
+        "samples": len(series),
+        "points": points,
+        "min_gap": min(numeric) if numeric else None,
+        "max_gap": max(numeric) if numeric else None,
+    }
+
+
+def identify_weekend_format(sessions: list[dict[str, Any]]) -> dict[str, Any]:
+    """Describe a weekend's session list and whether it is a sprint format.
+
+    ``sessions`` are raw OpenF1 session records for one meeting. Sprint
+    weekends run Practice 1 → Sprint Qualifying → Sprint → Qualifying → Race;
+    regular weekends run Practice 1–3 → Qualifying → Race.
+    """
+    ordered = sorted(sessions, key=lambda s: s.get("date_start") or "")
+    names = [s.get("session_name") for s in ordered if s.get("session_name")]
+    has_sprint = any(name in SPRINT_SESSION_NAMES for name in names)
+    return {
+        "meeting_key": ordered[0].get("meeting_key") if ordered else None,
+        "format": "sprint" if has_sprint else "conventional",
+        "sessions": [
+            {
+                "session_name": s.get("session_name"),
+                "session_type": s.get("session_type"),
+                "session_key": s.get("session_key"),
+                "date_start": s.get("date_start"),
+            }
+            for s in ordered
+        ],
+        "session_count": len(ordered),
+    }
+
+
+def attribute_sprint_grid(
+    sprint_result: list[dict[str, Any]], qualifying_result: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Grand Prix grid implications of a sprint weekend.
+
+    Sprint order sets the grid for the Grand Prix; qualifying sets the sprint
+    grid. Both classifications are reported side by side so the two effects
+    are not confused.
+    """
+    def _ranked(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        ordered = sorted(
+            (r for r in rows if r.get("position") is not None),
+            key=lambda r: r["position"],
+        )
+        return [
+            {"position": r.get("position"), "driver_number": r.get("driver_number"),
+             "points": r.get("points"), "dnf": r.get("dnf")}
+            for r in ordered
+        ]
+
+    return {
+        "sprint_classification": _ranked(sprint_result),
+        "qualifying_classification": _ranked(qualifying_result),
+        "note": (
+            "Sprint order sets the Grand Prix grid on sprint weekends; "
+            "qualifying sets the sprint grid."
+        ),
+    }

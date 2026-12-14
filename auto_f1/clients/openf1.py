@@ -13,9 +13,23 @@ from typing import Any
 import httpx
 
 BASE_URL = "https://api.openf1.org/v1"
+SPRINT_SESSION_NAMES = ("Sprint", "Sprint Qualifying", "Sprint Shootout")
 TIMEOUT = 15.0
 MAX_RETRIES = 3
 RETRY_DELAY = 1.0  # 秒
+
+
+def is_grand_prix(session: dict) -> bool:
+    """True for a Grand Prix race, false for a Sprint.
+
+    OpenF1 types sprints as ``session_type="Race"`` as well; only
+    ``session_name`` distinguishes them ("Race" vs "Sprint").
+    """
+    return (
+        session.get("session_type") == "Race"
+        and session.get("session_name") == "Race"
+    )
+
 
 
 class OpenF1Client:
@@ -143,6 +157,58 @@ class OpenF1Client:
         """Get weather data for a session."""
         return await self._get("/weather", {"session_key": session_key})
 
+    # Meetings
+
+    async def get_meetings(self, year: int | None = None, **filters: Any) -> list[dict]:
+        """Get race weekend metadata (name, circuit, country, image)."""
+        params: dict[str, Any] = dict(filters)
+        if year is not None:
+            params["year"] = year
+        return await self._get("/meetings", params)
+
+    # Overtakes — official steward/sensor-logged position changes
+
+    async def get_overtakes(
+        self, session_key: int | str, driver_number: int | None = None
+    ) -> list[dict]:
+        """Get official overtake records (overtaking/overtaken driver, position).
+
+        More reliable than inferring position changes: two drivers can swap in
+        the same sample window, which a position delta cannot attribute.
+        """
+        params: dict[str, Any] = {"session_key": session_key}
+        if driver_number is not None:
+            params["overtaking_driver_number"] = driver_number
+        return await self._get("/overtakes", params)
+
+    # Pit stops — measured durations, not inferred lap numbers
+
+    async def get_pit_stops(
+        self, session_key: int | str, driver_number: int | None = None
+    ) -> list[dict]:
+        """Get pit stop records with lane/pit/stop durations in seconds."""
+        params: dict[str, Any] = {"session_key": session_key}
+        if driver_number is not None:
+            params["driver_number"] = driver_number
+        return await self._get("/pit", params)
+
+    # Intervals — live gap to leader and to the car ahead
+
+    async def get_intervals(
+        self, session_key: int | str, driver_number: int | None = None
+    ) -> list[dict]:
+        """Get gap-to-leader and interval (gap to car ahead) samples."""
+        params: dict[str, Any] = {"session_key": session_key}
+        if driver_number is not None:
+            params["driver_number"] = driver_number
+        return await self._get("/intervals", params)
+
+    # Session results — authoritative classification
+
+    async def get_session_result(self, session_key: int | str) -> list[dict]:
+        """Get final classification: position, points, gap, dnf/dns/dsq flags."""
+        return await self._get("/session_result", {"session_key": session_key})
+
     # Championship standings
 
     async def get_championship_drivers(self, session_key: int | str = "latest") -> list[dict]:
@@ -156,16 +222,19 @@ class OpenF1Client:
     # ── Convenience helpers ─────────────────────────────────────────
 
     async def get_latest_race_session(self) -> dict | None:
-        """Find the most recent race session of the current/last season."""
-        year = datetime.now().year
-        sessions = await self.get_sessions(year=year, session_type="Race")
-        if not sessions:
-            sessions = await self.get_sessions(year=year - 1, session_type="Race")
-        if not sessions:
-            return None
-        # Sort by date_start descending, return latest
-        sessions.sort(key=lambda s: s.get("date_start", ""), reverse=True)
-        return sessions[0]
+        """Find the most recent Grand Prix race of the current/last season.
+
+        Sprints are typed ``session_type="Race"`` too, so they must be filtered
+        by ``session_name`` or a sprint weekend's race gets shadowed.
+        """
+        year = datetime.now(UTC).year
+        for candidate_year in (year, year - 1):
+            sessions = await self.get_sessions(year=candidate_year, session_type="Race")
+            races = [s for s in sessions if is_grand_prix(s)]
+            if races:
+                races.sort(key=lambda s: s.get("date_start", ""), reverse=True)
+                return races[0]
+        return None
 
     async def get_next_race(self) -> dict | None:
         """Get next upcoming race session (checks current year, then the next)."""
@@ -175,7 +244,10 @@ class OpenF1Client:
         year = datetime.now(UTC).year
         for candidate_year in (year, year + 1):
             sessions = await self.get_sessions(year=candidate_year, session_type="Race")
-            for s in sorted(sessions, key=lambda x: x.get("date_start", "").replace("+00:00", "Z")):
+            # Sprints share session_type="Race"; only the Grand Prix counts as
+            # "the next race".
+            races = [s for s in sessions if is_grand_prix(s)]
+            for s in sorted(races, key=lambda x: x.get("date_start", "").replace("+00:00", "Z")):
                 date_start = (s.get("date_start") or "").replace("+00:00", "Z")
                 if date_start > now:
                     return s
