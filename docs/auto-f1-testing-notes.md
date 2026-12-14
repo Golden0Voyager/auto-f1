@@ -1,96 +1,90 @@
-# auto_f1 MCP Server Testing Notes
+# Auto F1 Testing Notes
 
-Date: 2026-12-13 (updated from 2026-05-28)
-Project: `auto_f1/` (repo root)
+How to run and verify the MCP server — from mock unit tests to live API checks
+and end-to-end `uvx` smoke tests.
 
-## Testing Workflow
+## Test Suite
 
-### 1. Verify Server Loads
+| Suite | File | Command | What it checks |
+|---|---|---|---|
+| Unit + integration | `tests/test_analysis.py` | `uv run pytest tests/test_analysis.py -q` | Pure analysis functions + tool wrappers |
+| Coverage | `tests/test_coverage.py` | `uv run pytest tests/test_coverage.py -q --cov=auto_f1` | OpenF1/FastF1 clients, report formatting, resources, server |
+| Live API | `tests/test_real_api.py` | `uv run python tests/test_real_api.py` | Real OpenF1 + FastF1 endpoints, MCP wiring |
+| Full CI gate | all | `uv run pytest tests/ -q --cov=auto_f1 --cov-report=term-missing` | 163 tests, coverage ≥ 85% |
+
+> Note: `tests/test_real_api.py` calls live endpoints and will fail if OpenF1 or
+> FastF1 is unreachable. FastF1 caches downloaded sessions in `~/.fastf1_cache`.
+
+## Running the Server
+
 ```bash
-cd /path/to/auto-f1
-uv run python -c "from auto_f1.server import mcp; print('OK')"
+uv run auto-f1-mcp        # stdio MCP server (also: uv run python -m auto_f1.server)
+uvx --isolated auto-f1-mcp # install and run from PyPI
 ```
 
-### 2. Test OpenF1 Client Directly
-```bash
-curl -s "https://api.openf1.org/v1/championship_drivers?session_key=latest" | python3 -m json.tool | head -20
+### Installed Claude Desktop Config
+
+```json
+{
+  "mcpServers": {
+    "auto_f1": {
+      "command": "uvx",
+      "args": ["auto-f1-mcp"]
+    }
+  }
+}
 ```
 
-### 3. Test Individual Tools
-
-Tools are registered on the FastMCP instance; call them via `call_tool` (returns
-a tuple of content blocks — take `.text` for the JSON string):
+## Manual Tool Checks (in a REPL)
 
 ```python
-import asyncio, json
+import asyncio
 from mcp.server.fastmcp import FastMCP
-from auto_f1.tools import openf1_tools
+from auto_f1.server import mcp
 
-mcp = FastMCP("test")
-openf1_tools.register(mcp)
+async def main():
+    tools = {t.name: t for t in await mcp.list_tools()}
+    print("Tool count:", len(tools))  # 41
 
-async def test():
-    result = await mcp.call_tool("f1_latest_session", {})
-    print(json.loads(result[0].text)["session_name"])
-
-asyncio.run(test())
+asyncio.run(main())
 ```
 
-### 4. Full Test Suite
+## Verification Checklist
 
-Unit tests (mocked, coverage gate 85% — currently 100%):
-```bash
-uv run pytest tests/test_coverage.py tests/test_analysis.py --cov=auto_f1
-```
+1. **Unit + coverage**: `uv run ruff check auto_f1/ tests/` → `uv run mypy auto_f1/` → `uv run pytest tests/ -q --cov=auto_f1`
+2. **Real API suite**: `uv run python tests/test_real_api.py` (prints `🎉 ALL TESTS PASSED`)
+3. **Wheel entry point**: `uv build` then run the built console script, not just `import`:
+   ```bash
+   uvx --isolated --from ./dist/auto_f1_mcp-*.whl auto-f1-mcp \
+     <<< '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}'
+   ```
+4. **Cold-start from PyPI** (post-publish):
+   ```bash
+   uvx --isolated --refresh auto-f1-mcp
+   ```
 
-Real-API integration tests (hits OpenF1/FastF1, ~10–20s):
-```bash
-uv run pytest tests/test_real_api.py        # via pytest
-uv run python tests/test_real_api.py        # standalone
-```
+> Why step 3 matters: `v0.1.2` imported fine but `uvx auto-f1-mcp` failed with
+> "executable not provided" because `[project.scripts]` was `auto-f1` instead of
+> `auto-f1-mcp`. Import tests cannot catch a missing entry point.
 
-### 5. Register to mcporter (for CLI testing)
-If not auto-discovered, add manually:
-```bash
-mcporter config add auto_f1 \
-  --command /path/to/auto-f1/.venv/bin/python \
-  --arg "-m" --arg "auto_f1.server" \
-  --env PYTHONPATH=/path/to/auto-f1 \
-  --scope home
-```
+## Tool Inventory (41)
 
-## Tools Inventory (30 tools, 2 prompts, 1 resource)
+| Group | Tools |
+|---|---|
+| Race overview (6) | `f1_next_race`, `f1_meetings`, `f1_session_info`, `f1_latest_session`, `f1_weekend_format`, `f1_race_positions` |
+| Drivers & pace (7) | `f1_drivers`, `f1_driver_laps`, `f1_tire_strategy`, `f1_sector_best`, `f1_pace_consistency`, `f1_pace_chart`, `f1_driver_compare` |
+| Pit stops & overtakes (5) | `f1_pit_analysis`, `f1_pit_stop_durations`, `f1_overtake_timeline`, `f1_official_overtakes`, `f1_gap_evolution` |
+| Telemetry & race control (4) | `f1_car_data`, `f1_weather`, `f1_team_radio`, `f1_race_control_messages` |
+| Live polling (2) | `f1_live_snapshot`, `f1_race_control_since` |
+| Sprint (3) | `f1_session_classification`, `f1_sprint_grid_effect`, `f1_quali_pace_prediction` |
+| Weekend compare (1) | `f1_driver_weekend_compare` |
+| Reports (4) | `f1_gather_race_data`, `f1_generate_race_report`, `f1_save_race_report`, `f1_race_summary_prompt` |
+| LLM prompts (2) | `f1_race_analysis`, `f1_race_report` |
+| Standings (1) | `f1_current_standings` |
+| FastF1 history (6) | `f1_season_schedule`, `f1_historical_results`, `f1_historical_laps`, `f1_telemetry`, `f1_historical_weather`, `f1_session_summary` |
 
-| Tool | Data source | Notes |
-|:---|:---|:|
-| `f1_current_standings` | OpenF1 | Cross-references championship + drivers (see openf1-api-notes.md) |
-| `f1_next_race` / `f1_latest_session` / `f1_session_info` | OpenF1 | Session discovery |
-| `f1_race_positions` / `f1_driver_laps` / `f1_tire_strategy` | OpenF1 | Raw per-session data |
-| `f1_race_control_messages` / `f1_weather` / `f1_drivers` / `f1_team_radio` | OpenF1 | Raw per-session data |
-| `f1_car_data` | OpenF1 | ~3.7 Hz telemetry, evenly downsampled (`max_points`) |
-| `f1_live_snapshot` / `f1_race_control_since` | OpenF1 | Poll-based live following (stdio cannot push) |
-| `f1_race_summary_prompt` | gather_race_data | Single aggregation source shared with reports/analysis |
-| `f1_historical_results` / `f1_historical_laps` / `f1_telemetry` | FastF1 | Historical sessions |
-| `f1_historical_weather` / `f1_season_schedule` / `f1_session_summary` | FastF1 | Historical sessions |
-| `f1_overtake_timeline` / `f1_pit_analysis` / `f1_sector_best` / `f1_driver_compare` | OpenF1 → `auto_f1/analysis.py` | Computed analysis (pure functions) |
-| `f1_gather_race_data` / `f1_generate_race_report` / `f1_save_race_report` | gather_race_data | Reports; save sanitizes filename to basename |
-| `f1_race_analysis` / `f1_race_report` | gather_race_data | Tools wrapping the two MCP prompts below |
-| Prompts: `race_analysis`, `race_report` | gather_race_data | Real `@mcp.prompt()` entries |
-| Resource: `f1://schedule/{year}`, `f1://standings` | FastF1 / OpenF1 | URI-addressable data |
+Plus 1 resource (`f1://standings`), 1 resource template (`f1://schedule/{year}`), and 2 prompts (`race_analysis`, `race_report`).
 
-## Fixes Applied
+## Real Output Samples
 
-### f1_current_standings — Data Association (2026-05)
-**Problem**: Returned raw `championship_drivers` data with only `driver_number` + `points`
-**Fix**: Cross-reference with `get_drivers("latest")` to add `full_name` and `team_name`
-**File**: `auto_f1/tools/openf1_tools.py` (moved from the original `server.py`)
-
-### Deprecated datetime.utcnow (2026-12, PR #9)
-Replaced with `datetime.now(UTC)` in `clients/openf1.py` and
-`tools/openf1_tools.py`; output format unchanged (`...Z` suffix).
-
-### pip-audit ignores (2026-12, PR #9)
-`PYSEC-2026-3625` and `CVE-2026-114613` (msgpack 1.1.2) are ignored in CI:
-`signalrcore 1.0.2` (via fastf1) pins `msgpack==1.1.2` exactly, so the fixed
-1.2.x cannot resolve without overriding an upstream pin. Revisit when
-signalrcore relaxes the pin.
+See [tool-cookbook.md](tool-cookbook.md) for example calls and trimmed real API outputs.
