@@ -106,12 +106,15 @@ def register(mcp: FastMCP) -> None:
 
         Args:
             year: Season year (e.g. 2025).
-            last_n_rounds: How many recent rounds to average (default 5).
+            last_n_rounds: How many recent rounds to average (1–24, default 5).
             top_n: How many drivers to return (default 10).
             include_sprint_qualifying: Include Sprint Qualifying sessions.
                 Sprint qualifying runs a different format and tyre rule, so it
                 is excluded by default and marked per-session when included.
         """
+        if not 1 <= last_n_rounds <= 24:
+            return _json({"error": "last_n_rounds must be between 1 and 24"})
+
         async with OpenF1Client() as client:
             races = await client.get_sessions(year=year, session_type="Race")
             quali = await client.get_sessions(year=year, session_type="Qualifying")
@@ -286,8 +289,8 @@ def register(mcp: FastMCP) -> None:
     async def f1_sprint_grid_effect(meeting_key: int) -> str:
         """Sprint weekend classification and its Grand Prix grid implications.
 
-        Reports the sprint result beside the qualifying result: on sprint
-        weekends the sprint sets the Grand Prix grid.
+        Reports the sprint result beside the qualifying result: since 2023,
+        qualifying sets the Grand Prix grid and the sprint result stands alone.
 
         Args:
             meeting_key: OpenF1 meeting key (see f1_meetings).
