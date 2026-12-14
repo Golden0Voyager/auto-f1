@@ -8,7 +8,8 @@
 |---|---|---|
 | **发行名**（PyPI / Registry） | `auto-f1-mcp` | `pyproject.toml` `name`、`server.json` `name`/`identifier`、PyPI pending publisher |
 | **仓库名** | `auto-f1` | GitHub repo、`pyproject.toml` Homepage/Repository/Issues、README clone 指令 |
-| **import 包** | `auto_f1` | `auto_f1/` 目录、`from auto_f1.server import mcp`、`uvx auto-f1-mcp`（CLI 不变） |
+| **import 包** | `auto_f1` | `auto_f1/` 目录、`from auto_f1.server import mcp` |
+| **CLI 入口** | `auto-f1-mcp` | `[project.scripts]` 键，必须与发行名一致，否则 `uvx auto-f1-mcp` 报 "not provided by package" |
 | **Registry 全名** | `io.github.Golden0Voyager/auto-f1-mcp` | `server.json` `name`、README `mcp-name` token |
 
 **红线**：
@@ -32,14 +33,15 @@ uv run ruff check auto_f1/ tests/
 uv run mypy auto_f1/
 uv run pytest tests/ --cov --cov-report=term-missing   # 必须 ≥85%
 
-# 4. 构建 wheel 并做锁无关冒烟
+# 4. 构建 wheel 并做锁无关冒烟（必须直接跑可执行文件，import 不能证明入口点存在）
 uv build
-uvx --isolated --from ./dist/auto_f1_mcp-*.whl python -c \
-  "from auto_f1.server import mcp; print('IMPORT_OK')"
+uvx --isolated --from ./dist/auto_f1_mcp-*.whl auto-f1-mcp \
+  <<< '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}'
+# 期望：Installed ... packages + 含 serverInfo 的 JSON 响应
 
-# 5. 提交（一文件一 commit，中英双语）
-git add pyproject.toml uv.lock
-git commit -m "chore(release): bump version to X.Y.Z\n\n版本号 X.Y.Z → X.Y.Z"
+# 5. 提交（版本 bump 连同 lock 与 server.json）
+git add pyproject.toml uv.lock server.json
+git commit -m "chore(release): bump version to X.Y.Z"
 git push origin main
 
 # 6. 打附注 tag 并推送 — 自动触发双 workflow
@@ -51,6 +53,10 @@ gh run list --workflow=pypi-publish.yml --limit 1      # 应 success
 gh run list --workflow=publish-mcp.yml --limit 1       # 应 success
 curl -s https://pypi.org/pypi/auto-f1-mcp/json | \
   python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])'
+
+# 8. 冷启动验证 PyPI 可执行入口（必须直接运行命令，不能只 import）
+uvx --isolated --refresh auto-f1-mcp
+# 期望：Installed ... packages；随后进入 MCP stdio 服务日志
 ```
 
 **手动兜底**：tag 推送不自动触发时（例如发版早于 workflow 上线），

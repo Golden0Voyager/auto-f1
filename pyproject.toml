@@ -1,6 +1,6 @@
 [project]
 name = "auto-f1-mcp"
-version = "0.1.2"
+version = "0.1.3"
 description = "AI-Powered F1 Analysis & Real-time Intelligence — MCP Server + Race Reports"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -33,7 +33,7 @@ Repository = "https://github.com/Golden0Voyager/auto-f1"
 Issues = "https://github.com/Golden0Voyager/auto-f1/issues"
 
 [project.scripts]
-auto-f1 = "auto_f1.server:main"
+auto-f1-mcp = "auto_f1.server:main"
 
 [project.optional-dependencies]
 dev = [
