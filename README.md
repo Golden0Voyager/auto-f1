@@ -230,6 +230,12 @@ uv run python tests/test_real_api.py
 - [Testing notes](docs/auto-f1-testing-notes.md) — 47 tools, test suites, and smoke checks
 - [Tool cookbook](docs/tool-cookbook.md) — real tool calls and sample outputs
 
+## Glama Score & Online Testing
+
+[![Golden0Voyager/auto-f1 MCP server](https://glama.ai/mcp/servers/Golden0Voyager/auto-f1/badges/score.svg)](https://glama.ai/mcp/servers/Golden0Voyager/auto-f1)
+
+On the Glama listing page you can browse the 47 tools this server provides, its quality score, and test tool calls online via the [MCP Inspector](https://glama.ai/mcp/inspector) (no credentials required — all data sources are free).
+
 ## License
 
 MIT © [Haining Yu](https://github.com/Golden0Voyager)
