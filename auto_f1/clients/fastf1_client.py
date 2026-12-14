@@ -24,17 +24,24 @@ def setup_cache(dir: Path | str = _CACHE_DIR) -> None:
     fastf1.Cache.enable_cache(str(cache_path))
 
 
-def get_session(year: int, gp: str | int, session_name: str = "R") -> Any:
+def get_session(
+    year: int, gp: str | int, session_name: str = "R", *, laps_only: bool = False
+) -> Any:
     """Load an F1 session.
 
     Args:
         year: Season year (e.g. 2025)
         gp: Grand Prix name or round number (e.g. "Monaco" or 7)
         session_name: 'FP1', 'FP2', 'FP3', 'Q', 'S', 'SQ', 'R'
+        laps_only: Only load lap timing data (skip telemetry, weather, and
+            race-control messages) for lap-only consumers.
     """
     setup_cache()
     session = fastf1.get_session(year, gp, session_name)
-    session.load()
+    if laps_only:
+        session.load(laps=True, telemetry=False, weather=False, messages=False)
+    else:
+        session.load()
     return session
 
 
@@ -52,13 +59,13 @@ def get_laps(year: int, gp: str | int, session_name: str = "R") -> pd.DataFrame:
 
     Returns: LapTime, Sector1/2/3, SpeedI1/I2/FL/St, Compound, TyreLife, etc.
     """
-    session = get_session(year, gp, session_name)
+    session = get_session(year, gp, session_name, laps_only=True)
     return session.laps
 
 
 def get_driver_laps(year: int, gp: str | int, driver: str, session_name: str = "R") -> pd.DataFrame:
     """Get laps for a specific driver (3-letter code, e.g. 'VER')."""
-    session = get_session(year, gp, session_name)
+    session = get_session(year, gp, session_name, laps_only=True)
     return session.laps.pick_driver(driver)
 
 
