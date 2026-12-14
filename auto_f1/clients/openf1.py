@@ -160,8 +160,13 @@ class OpenF1Client:
     # Meetings
 
     async def get_meetings(self, year: int | None = None, **filters: Any) -> list[dict]:
-        """Get race weekend metadata (name, circuit, country, image)."""
-        params: dict[str, Any] = dict(filters)
+        """Get race weekend metadata (name, circuit, country, image).
+
+        Empty filter values are dropped: OpenF1 rejects ``country_name=`` with
+        a 400 ("No valid operator found"), so forwarding a caller's blank
+        default would break the unfiltered query.
+        """
+        params = {k: v for k, v in filters.items() if v not in (None, "")}
         if year is not None:
             params["year"] = year
         return await self._get("/meetings", params)

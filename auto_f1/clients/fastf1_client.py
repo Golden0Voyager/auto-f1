@@ -160,8 +160,19 @@ def get_weekend_driver_laps(
                         else None
                     ),
                     "compound": row.get("Compound"),
-                    "is_pit_in_lap": bool(row.get("PitInTime") is not None and pd.notna(row.get("PitInTime"))),
-                    "is_pit_out_lap": bool(row.get("PitOutTime") is not None and pd.notna(row.get("PitOutTime"))),
+                    # Emitted with the same keys OpenF1 uses so that
+                    # analysis._clean_laps, which is shared by both data
+                    # sources, sees (and drops) these laps.
+                    "pit_in_time": (
+                        row["PitInTime"].isoformat()
+                        if pd.notna(row.get("PitInTime"))
+                        else None
+                    ),
+                    "pit_out_time": (
+                        row["PitOutTime"].isoformat()
+                        if pd.notna(row.get("PitOutTime"))
+                        else None
+                    ),
                 }
                 for _, row in laps.iterrows()
             ],

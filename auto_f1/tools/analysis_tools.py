@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -13,6 +14,7 @@ from auto_f1.analysis import (
     best_sectors,
     compare_drivers,
     compute_overtakes,
+    drop_in_laps,
     gap_evolution,
     identify_weekend_format,
     pace_consistency,
@@ -50,11 +52,12 @@ def register(mcp: FastMCP) -> None:
             session_key: OpenF1 session key.
         """
         async with OpenF1Client() as client:
-            stints, laps = await asyncio.gather(
+            stints, laps, pit_stops = await asyncio.gather(
                 client.get_stints(session_key),
                 client.get_laps(session_key),
+                client.get_pit_stops(session_key),
             )
-        return _json(analyse_tire_stints(stints, laps))
+        return _json(analyse_tire_stints(stints, drop_in_laps(laps, pit_stops)))
 
     @mcp.tool()
     async def f1_sector_best(session_key: int) -> str:
@@ -77,12 +80,16 @@ def register(mcp: FastMCP) -> None:
             driver_b: Second driver number (e.g. 44 for Hamilton).
         """
         async with OpenF1Client() as client:
-            laps_a, laps_b, stints_a, stints_b = await asyncio.gather(
+            laps_a, laps_b, stints_a, stints_b, pit_stops = await asyncio.gather(
                 client.get_laps(session_key, driver_a),
                 client.get_laps(session_key, driver_b),
                 client.get_stints(session_key, driver_a),
                 client.get_stints(session_key, driver_b),
+                client.get_pit_stops(session_key),
             )
+        clean = drop_in_laps(laps_a + laps_b, pit_stops)
+        laps_a = [lap for lap in clean if lap.get("driver_number") == driver_a]
+        laps_b = [lap for lap in clean if lap.get("driver_number") == driver_b]
         return _json(compare_drivers(driver_a, laps_a, stints_a, driver_b, laps_b, stints_b))
 
     @mcp.tool()
@@ -112,10 +119,15 @@ def register(mcp: FastMCP) -> None:
             # OpenF1 session records carry no round number — only meeting_key.
             # Race weekends are ordered by their race date_start, then matched
             # to qualifying by meeting_key.
+            now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
             race_by_meeting: dict[str, Any] = {}
             for s in races:
                 meeting = s.get("meeting_key")
                 if meeting is None:
+                    continue
+                # Only completed rounds count: fetching laps for a future
+                # session 404s and would fail the whole ranking mid-season.
+                if (s.get("date_start") or "").replace("+00:00", "Z") > now:
                     continue
                 current = race_by_meeting.get(meeting)
                 if current is None or (s.get("date_start") or "") > (current.get("date_start") or ""):
@@ -165,8 +177,11 @@ def register(mcp: FastMCP) -> None:
             session_key: OpenF1 session key.
         """
         async with OpenF1Client() as client:
-            laps = await client.get_laps(session_key)
-        return _json(pace_consistency(laps))
+            laps, pit_stops = await asyncio.gather(
+                client.get_laps(session_key),
+                client.get_pit_stops(session_key),
+            )
+        return _json(pace_consistency(drop_in_laps(laps, pit_stops)))
 
     @mcp.tool()
     async def f1_pace_chart(session_key: int, metric: str = "mean") -> str:
@@ -177,8 +192,11 @@ def register(mcp: FastMCP) -> None:
             metric: Which per-driver statistic to chart (default 'mean').
         """
         async with OpenF1Client() as client:
-            laps = await client.get_laps(session_key)
-        return render_pace_chart(pace_consistency(laps), metric=metric)
+            laps, pit_stops = await asyncio.gather(
+                client.get_laps(session_key),
+                client.get_pit_stops(session_key),
+            )
+        return render_pace_chart(pace_consistency(drop_in_laps(laps, pit_stops)), metric=metric)
 
     @mcp.tool()
     async def f1_official_overtakes(session_key: int) -> str:
@@ -243,7 +261,10 @@ def register(mcp: FastMCP) -> None:
             country: Optional country filter (e.g. 'Italy').
         """
         async with OpenF1Client() as client:
-            meetings = await client.get_meetings(year=year, country_name=country or None)
+            if country:
+                meetings = await client.get_meetings(year=year, country_name=country)
+            else:
+                meetings = await client.get_meetings(year=year)
         return _json(meetings)
 
     @mcp.tool()

@@ -74,20 +74,46 @@ def compute_overtakes(positions: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _clean_laps(laps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Laps with a duration, excluding in/out laps and deleted laps.
+def drop_in_laps(
+    laps: list[dict[str, Any]], pit_stops: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Remove pit in-laps, derived from measured ``/pit`` records.
 
-    OpenF1 exposes no ``is_pit_*`` flags on ``/laps`` (verified: 0 of 1157
-    race laps carry one). A pit in/out lap is instead identified by the
-    ``pit_in_time`` / ``pit_out_time`` timestamps. Laps the stewards deleted
-    (track limits) carry ``deleted=True`` and are not valid pace data.
+    OpenF1 flags pit-out laps on ``/laps`` but not pit-in laps; the ``/pit``
+    endpoint's ``lap_number`` identifies them (verified: every >100s lap
+    without ``is_pit_out_lap`` matches its driver's pit lap number). Applied
+    at the tool boundary so the pure functions keep their single-list
+    contract.
+    """
+    in_laps = {
+        (stop.get("driver_number"), stop.get("lap_number"))
+        for stop in pit_stops
+        if stop.get("driver_number") is not None and stop.get("lap_number") is not None
+    }
+    if not in_laps:
+        return laps
+    return [
+        lap for lap in laps
+        if (lap.get("driver_number"), lap.get("lap_number")) not in in_laps
+    ]
+
+
+def _clean_laps(laps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Laps with a duration, excluding pit laps — the schema both sources share.
+
+    OpenF1 ``/laps`` marks a pit-out lap with ``is_pit_out_lap=True`` and has
+    no in-lap flag (verified live: 36 of 1157 laps). FastF1 rows carry
+    ``PitInTime``/``PitOutTime``, which :func:`get_weekend_driver_laps`
+    already translates to ``pit_in_time``/``pit_out_time``. All three markers
+    are honoured so one filter serves both data sources; a pit-out lap costs
+    ~20-40s and would otherwise dominate every mean and min.
     """
     return [
         lap for lap in laps
         if lap.get("lap_duration")
+        and not lap.get("is_pit_out_lap")
         and not lap.get("pit_in_time")
         and not lap.get("pit_out_time")
-        and not lap.get("deleted")
     ]
 
 
@@ -384,6 +410,12 @@ def render_pace_chart(
     :func:`pace_consistency`). Shorter is faster, so the fastest driver gets
     a full-width bar. Text output because MCP clients render text, not images.
     """
+    # Only time metrics carry seconds; laps/stdev are counts and would render
+    # as nonsense like "23.000s lap counts".
+    time_metrics = {"mean", "stdev", "best", "worst"}
+    unit = "s" if metric in time_metrics else ""
+    descending = metric in {"stdev", "laps_completed", "worst_gap"}
+
     rows: list[tuple[str, float]] = []
     for driver, stats in per_driver.items():
         value = stats.get(metric)
@@ -393,16 +425,28 @@ def render_pace_chart(
     if not rows:
         return f"No data for metric '{metric}'."
 
+    if descending:
+        # Consistency metrics: smaller is better (stdev, worst_gap) or the
+        # ordering is simply by value (laps completed).
+        rows.sort(key=lambda r: r[1])
+        head = rows[0][1]
+        lines = [f"{metric} (min = {head:.3f}{unit}, smaller bar = smaller value)"]
+        for driver, value in rows:
+            spread = rows[-1][1] - head
+            filled = width if spread == 0 else max(1, round(width * (1 - (value - head) / spread)))
+            lines.append(f"{driver:>4} {value:9.3f}{unit} {'█' * filled} {value - head:+.3f}")
+        return "\n".join(lines)
+
     rows.sort(key=lambda r: r[1])
     fastest = rows[0][1]
-    lines = [f"{metric} (fastest = {fastest:.3f}s, shorter bar is faster)"]
+    lines = [f"{metric} (fastest = {fastest:.3f}{unit}, shorter bar is faster)"]
     for driver, value in rows:
         gap = value - fastest
         # Scale by the worst gap so the slowest still shows some bar.
         worst_gap = rows[-1][1] - fastest
         filled = width if worst_gap == 0 else max(1, round(width * (1 - gap / worst_gap)))
         bar = "█" * filled
-        lines.append(f"{driver:>4} {value:9.3f}s {bar} {gap:+.3f}")
+        lines.append(f"{driver:>4} {value:9.3f}{unit} {bar} {gap:+.3f}")
     return "\n".join(lines)
 
 
@@ -484,13 +528,19 @@ def gap_evolution(
         if row.get("driver_number") == driver_number
     ]
     if not series:
-        return {"driver_number": driver_number, "points": [], "samples": 0}
+        return {"driver_number": driver_number, "points": [], "raw_samples": 0}
 
     points = downsample(series, max(samples, 2))
-    numeric = [p["gap_to_leader"] for p in points if isinstance(p["gap_to_leader"], (int, float))]
+    # Extrema over the full series, not the sampled points — sampling exists
+    # to bound the payload, not to hide the true min/max.
+    numeric: list[float] = [
+        float(value)
+        for row in series
+        if isinstance(value := row.get("gap_to_leader"), (int, float))
+    ]
     return {
         "driver_number": driver_number,
-        "samples": len(series),
+        "raw_samples": len(series),
         "points": points,
         "min_gap": min(numeric) if numeric else None,
         "max_gap": max(numeric) if numeric else None,
@@ -526,10 +576,11 @@ def identify_weekend_format(sessions: list[dict[str, Any]]) -> dict[str, Any]:
 def attribute_sprint_grid(
     sprint_result: list[dict[str, Any]], qualifying_result: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """Grand Prix grid implications of a sprint weekend.
+    """Sprint-weekend classifications side by side.
 
-    Sprint order sets the grid for the Grand Prix; qualifying sets the sprint
-    grid. Both classifications are reported side by side so the two effects
+    Since the 2023 format, Qualifying sets the Grand Prix grid and Sprint
+    Qualifying sets the sprint grid — the sprint result does not set the
+    Grand Prix grid. Both classifications are reported so the two effects
     are not confused.
     """
     def _ranked(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -547,7 +598,8 @@ def attribute_sprint_grid(
         "sprint_classification": _ranked(sprint_result),
         "qualifying_classification": _ranked(qualifying_result),
         "note": (
-            "Sprint order sets the Grand Prix grid on sprint weekends; "
-            "qualifying sets the sprint grid."
+            "Since the 2023 format, Qualifying sets the Grand Prix grid and "
+            "Sprint Qualifying sets the sprint grid; the sprint result does "
+            "not set the Grand Prix grid."
         ),
     }
