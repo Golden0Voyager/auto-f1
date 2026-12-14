@@ -2,7 +2,7 @@
 
 Representative MCP tool calls with trimmed real responses, captured against
 live OpenF1 (Abu Dhabi 2026 Race, `session_key = 11436`, `meeting_key = 1302`,
-58 laps) and FastF1 (Monza 2024).
+58 laps) and FastF1 (2019 Monaco).
 
 ## 1. Next race
 
