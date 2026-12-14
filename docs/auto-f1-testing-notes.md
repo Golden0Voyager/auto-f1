@@ -9,8 +9,9 @@ and end-to-end `uvx` smoke tests.
 |---|---|---|---|
 | Unit + integration | `tests/test_analysis.py` | `uv run pytest tests/test_analysis.py -q` | Pure analysis functions + tool wrappers |
 | Coverage | `tests/test_coverage.py` | `uv run pytest tests/test_coverage.py -q --cov=auto_f1` | OpenF1/FastF1 clients, report formatting, resources, server |
+| Archive (mocked HTTP) | `tests/test_jolpica.py` | `uv run pytest tests/test_jolpica.py -q` | Jolpica-F1 client parsing, pagination, tool wrappers |
 | Live API | `tests/test_real_api.py` | `uv run python tests/test_real_api.py` | Real OpenF1 + FastF1 endpoints, MCP wiring |
-| Full CI gate | all | `uv run pytest tests/ -q --cov=auto_f1 --cov-report=term-missing` | 164 tests, coverage ≥ 85% |
+| Full CI gate | all | `uv run pytest tests/ -q --cov=auto_f1 --cov-report=term-missing` | 185 tests, coverage ≥ 85% |
 
 > Note: `tests/test_real_api.py` calls live endpoints and will fail if OpenF1 or
 > FastF1 is unreachable. FastF1 caches downloaded sessions in `~/.cache/fastf1`
@@ -60,7 +61,7 @@ from auto_f1.server import mcp
 
 async def main():
     tools = {t.name: t for t in await mcp.list_tools()}
-    print("Tool count:", len(tools))  # 41
+    print("Tool count:", len(tools))  # 47
 
 asyncio.run(main())
 ```
@@ -83,7 +84,7 @@ asyncio.run(main())
 > "executable not provided" because `[project.scripts]` was `auto-f1` instead of
 > `auto-f1-mcp`. Import tests cannot catch a missing entry point.
 
-## Tool Inventory (41)
+## Tool Inventory (47)
 
 | Group | Tools |
 |---|---|
@@ -98,6 +99,7 @@ asyncio.run(main())
 | LLM prompts (2) | `f1_race_analysis`, `f1_race_report` |
 | Standings (1) | `f1_current_standings` |
 | FastF1 history (6) | `f1_season_schedule`, `f1_historical_results`, `f1_historical_laps`, `f1_telemetry`, `f1_historical_weather`, `f1_session_summary` |
+| Historical archive — Jolpica (6) | `f1_archive_results`, `f1_archive_qualifying`, `f1_archive_standings`, `f1_archive_laps`, `f1_archive_pitstops`, `f1_archive_sprint` |
 
 Plus 1 resource (`f1://standings`), 1 resource template (`f1://schedule/{year}`), and 2 prompts (`race_analysis`, `race_report`).
 
