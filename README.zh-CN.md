@@ -203,7 +203,7 @@ uv run python tests/test_real_api.py
 
 ## 路线图
 
-- [x] MCP 服务器 — 41 个 F1 数据工具、2 资源、2 提示词
+- [x] MCP 服务器 — 41 个 F1 数据工具、1 资源 + 1 资源模板、2 提示词
 - [x] 模块化架构
 - [x] 真实 API 集成测试
 - [x] 计算分析 — 超车、轮胎衰减、计时段、双车手对比
@@ -211,6 +211,12 @@ uv run python tests/test_real_api.py
 - [x] AI 赛后分析报告自动生成 — 报告内置计算段（位置变化、进站、节奏一致性）
 - [x] 排位赛预测模型 — `f1_quali_pace_prediction`（跨赛道归一化节奏排名）
 - [x] 车手对比可视化 — `f1_pace_chart`、`f1_driver_weekend_compare`
+
+## 文档
+
+- [OpenF1 API 笔记](docs/openf1-api-notes.md) — 端点参考与字段陷阱
+- [测试笔记](docs/auto-f1-testing-notes.md) — 41 个工具、测试套件与冒烟检查
+- [工具 Cookbook](docs/tool-cookbook.md) — 真实调用与输出样例
 
 ## 许可证
 
