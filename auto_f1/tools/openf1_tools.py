@@ -14,6 +14,23 @@ from auto_f1.reports.generator import gather_race_data
 from auto_f1.utils import _json
 
 
+def _bounded(items: list[dict], limit: int | None, key: str) -> dict:
+    """Return a bounded slice with explicit truncation metadata.
+
+    ``limit=None`` returns every item; negative limits are rejected.
+    """
+    if limit is not None and limit < 0:
+        raise ValueError("limit must be >= 0 or None")
+    total = len(items)
+    sliced = items if limit is None else items[:limit]
+    return {
+        key: sliced,
+        "total": total,
+        "limit": limit,
+        "truncated": limit is not None and total > limit,
+    }
+
+
 def register(mcp: FastMCP) -> None:
     """Register all OpenF1 tools on the given MCP server instance."""
 
@@ -102,16 +119,22 @@ def register(mcp: FastMCP) -> None:
             return _json(list(latest.values()))
 
     @mcp.tool()
-    async def f1_driver_laps(session_key: int, driver_number: int) -> str:
+    async def f1_driver_laps(
+        session_key: int, driver_number: int, limit: int | None = 50
+    ) -> str:
         """Get lap-by-lap data for a specific driver in a session.
+
+        Response reports `total` and `truncated` so partial results are never
+        mistaken for complete ones. Pass `limit=None` for the full session.
 
         Args:
             session_key: OpenF1 session key.
             driver_number: F1 driver number (e.g. 1 for Verstappen, 44 for Hamilton).
+            limit: Maximum laps returned (default 50; `None` returns all).
         """
         async with OpenF1Client() as client:
             laps = await client.get_laps(session_key, driver_number)
-            return _json(laps[:50])
+        return _json(_bounded(laps, limit, "laps"))
 
     @mcp.tool()
     async def f1_tire_strategy(session_key: int) -> str:
@@ -134,14 +157,19 @@ def register(mcp: FastMCP) -> None:
             return _json(messages)
 
     @mcp.tool()
-    async def f1_weather(session_key: int) -> str:
+    async def f1_weather(session_key: int, limit: int | None = 10) -> str:
         """Get weather data for an F1 session.
 
-        Returns: air temperature, track temperature, humidity, wind, rainfall.
+        Returns air temperature, track temperature, humidity, wind, rainfall,
+        plus `total` and `truncated` (`limit=None` returns all samples).
+
+        Args:
+            session_key: OpenF1 session key.
+            limit: Maximum samples returned (default 10; `None` returns all).
         """
         async with OpenF1Client() as client:
             weather = await client.get_weather(session_key)
-            return _json(weather[:10])
+        return _json(_bounded(weather, limit, "samples"))
 
     @mcp.tool()
     async def f1_drivers(session_key: int) -> str:
@@ -167,16 +195,19 @@ def register(mcp: FastMCP) -> None:
             return _json(session)
 
     @mcp.tool()
-    async def f1_team_radio(session_key: int, driver_number: int | None = None) -> str:
+    async def f1_team_radio(
+        session_key: int, driver_number: int | None = None, limit: int | None = 20
+    ) -> str:
         """Get team radio clips metadata for a session.
 
         Args:
             session_key: OpenF1 session key.
             driver_number: Optional filter by driver number.
+            limit: Maximum clips returned (default 20; `None` returns all).
         """
         async with OpenF1Client() as client:
             radio = await client.get_team_radio(session_key, driver_number)
-            return _json(radio[:20])
+        return _json(_bounded(radio, limit, "clips"))
 
     @mcp.tool()
     async def f1_car_data(
