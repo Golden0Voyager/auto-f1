@@ -13,6 +13,7 @@ from mcp.server.fastmcp import FastMCP
 from auto_f1.tools import (
     analysis_tools,
     fastf1_tools,
+    jolpica_tools,
     openf1_tools,
     prompts,
     report_tools,
@@ -28,6 +29,7 @@ mcp = FastMCP(
 
 # Register all tool groups
 analysis_tools.register(mcp)
+jolpica_tools.register(mcp)
 openf1_tools.register(mcp)
 fastf1_tools.register(mcp)
 report_tools.register(mcp)

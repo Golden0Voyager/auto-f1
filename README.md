@@ -70,6 +70,19 @@ Auto F1 is a Model Context Protocol (MCP) server that provides AI agents with co
 | `f1_season_schedule` | Full season calendar |
 | `f1_session_summary` | Session summary — top 10, event info |
 
+### Historical Archive Tools (Jolpica-F1)
+
+Free Ergast successor covering 1950–present without F1TV auth; no sector times or telemetry.
+
+| Tool | Description |
+|------|-------------|
+| `f1_archive_results` | Race results with grid, status, time, points |
+| `f1_archive_qualifying` | Qualifying results with Q1/Q2/Q3 times |
+| `f1_archive_standings` | Driver or constructor standings for a season/round |
+| `f1_archive_laps` | Per-lap times and positions (paginated, bounded) |
+| `f1_archive_pitstops` | Pit stops with lap and stop duration (paginated) |
+| `f1_archive_sprint` | Sprint results (2021+); marks unavailable rounds |
+
 ### Analysis Tools
 
 | Tool | Description |
@@ -202,7 +215,7 @@ uv run python tests/test_real_api.py
 
 ## Roadmap
 
-- [x] MCP Server — 41 F1 data tools, 1 resource + 1 resource template, 2 prompts
+- [x] MCP Server — 47 F1 data tools, 1 resource + 1 resource template, 2 prompts
 - [x] Modular architecture
 - [x] Real API integration tests
 - [x] Computed analysis — overtakes, tire degradation, sectors, head-to-head
@@ -214,7 +227,7 @@ uv run python tests/test_real_api.py
 ## Documentation
 
 - [OpenF1 API notes](docs/openf1-api-notes.md) — endpoint reference and field pitfalls
-- [Testing notes](docs/auto-f1-testing-notes.md) — 41 tools, test suites, and smoke checks
+- [Testing notes](docs/auto-f1-testing-notes.md) — 47 tools, test suites, and smoke checks
 - [Tool cookbook](docs/tool-cookbook.md) — real tool calls and sample outputs
 
 ## License
