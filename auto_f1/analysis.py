@@ -208,3 +208,181 @@ def compare_drivers(
         "b": summary_b,
         "avg_pace_diff_a_minus_b": diff,
     }
+
+
+def predict_quali_pace(
+    sessions: list[dict[str, Any]], top_n: int = 10
+) -> dict[str, Any]:
+    """Rank drivers by qualifying pace over recent sessions.
+
+    ``sessions`` is a list of ``{"gp": str, "laps": [raw lap records]}``.
+
+    Absolute lap times cannot be averaged across different circuits (Monza
+    and Monaco are ~20s apart), so each session is normalised first: every
+    driver's best clean lap becomes a percentage gap to that session's
+    fastest lap. The ranking is the mean of those per-session percentages,
+    which is comparable across tracks. Only each session's best clean lap
+    per driver counts, so an outlier lap cannot dominate.
+
+    This is a pace ranking, not a grid prediction: it ignores fuel loads,
+    tyre compounds, track evolution and weather.
+    """
+    per_driver: dict[Any, dict[str, Any]] = {}
+
+    for session in sessions:
+        gp = session.get("gp", "?")
+        bests: dict[Any, float] = {}
+        for lap in _clean_laps(session.get("laps") or []):
+            drv = lap.get("driver_number")
+            duration = lap["lap_duration"]
+            if drv is None:
+                continue
+            if drv not in bests or duration < bests[drv]:
+                bests[drv] = duration
+
+        session_best = min(bests.values()) if bests else None
+        if not session_best:
+            continue
+
+        for drv, best in bests.items():
+            entry = per_driver.setdefault(drv, {"best_laps": {}, "pct_gaps": []})
+            entry["best_laps"][gp] = best
+            entry["pct_gaps"].append(round((best - session_best) / session_best * 100, 3))
+
+    ranked: list[dict[str, Any]] = []
+    for drv, entry in per_driver.items():
+        gaps = entry["pct_gaps"]
+        ranked.append({
+            "driver_number": drv,
+            "sessions_counted": len(gaps),
+            "mean_gap_pct": round(sum(gaps) / len(gaps), 3),
+            "spread_pct": round(max(gaps) - min(gaps), 3) if len(gaps) > 1 else None,
+            "best_laps": entry["best_laps"],
+        })
+
+    ranked.sort(key=lambda r: r["mean_gap_pct"])
+    return {
+        "ranking": ranked[:top_n],
+        "drivers_ranked": len(ranked),
+        "sessions": len(sessions),
+        "metric": "mean % gap to session-fastest lap (comparable across circuits)",
+    }
+
+
+def compare_driver_weekend(
+    driver: int | str,
+    sessions: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """One driver's clean-lap pace across several sessions of a weekend.
+
+    ``sessions`` is a list of ``{"session": "FP1"|"Q"|"R", "laps": [...]}``.
+    Per-session best/median clean lap plus a session-to-session delta, which
+    is what tells you whether a driver improved or lost pace as the weekend
+    progressed.
+    """
+    per_session: list[dict[str, Any]] = []
+    for session in sessions:
+        name = session.get("session", "?")
+        durations = sorted(
+            lap["lap_duration"]
+            for lap in _clean_laps(session.get("laps") or [])
+            if lap.get("driver_number") == driver
+        )
+        if not durations:
+            entry: dict[str, Any] = {
+                "session": name,
+                "laps": 0,
+                "best_lap": None,
+                "median_lap": None,
+            }
+            # Surface upstream load failures (see fastf1_client weekend loader)
+            # so an empty weekend is never mistaken for "no laps driven".
+            if session.get("error"):
+                entry["error"] = session["error"]
+            per_session.append(entry)
+            continue
+        mid = len(durations) // 2
+        median = (
+            durations[mid]
+            if len(durations) % 2
+            else round((durations[mid - 1] + durations[mid]) / 2, 3)
+        )
+        per_session.append({
+            "session": name,
+            "laps": len(durations),
+            "best_lap": durations[0],
+            "median_lap": round(median, 3),
+        })
+
+    prev_best: float | None = None
+    for entry in per_session:
+        best = entry["best_lap"]
+        entry["delta_vs_previous_session"] = (
+            round(best - prev_best, 3) if best is not None and prev_best is not None else None
+        )
+        if best is not None:
+            prev_best = best
+
+    return {"driver_number": driver, "sessions": per_session}
+
+
+def pace_consistency(laps: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per-driver mean, standard deviation and worst-gap of clean laps.
+
+    Complements :func:`analyse_tire_stints`: stints show degradation within a
+    tyre life, this shows who was consistently quick across the race.
+    """
+    by_driver: dict[Any, list[float]] = {}
+    for lap in _clean_laps(laps):
+        drv = lap.get("driver_number")
+        if drv is not None:
+            by_driver.setdefault(drv, []).append(lap["lap_duration"])
+
+    result: dict[Any, dict[str, Any]] = {}
+    for drv, values in by_driver.items():
+        mean = sum(values) / len(values)
+        stdev = (
+            (sum((v - mean) ** 2 for v in values) / len(values)) ** 0.5
+            if len(values) > 1
+            else 0.0
+        )
+        result[drv] = {
+            "laps": len(values),
+            "mean": round(mean, 3),
+            "stdev": round(stdev, 3),
+            "best": min(values),
+            "worst": max(values),
+            "worst_gap": round(max(values) - min(values), 3),
+        }
+    return result
+
+
+def render_pace_chart(
+    per_driver: dict[str, Any], metric: str = "mean", width: int = 40
+) -> str:
+    """Render a horizontal Unicode bar chart of a per-driver pace metric.
+
+    ``per_driver`` maps driver identifier → stats dict (as returned by
+    :func:`pace_consistency`). Shorter is faster, so the fastest driver gets
+    a full-width bar. Text output because MCP clients render text, not images.
+    """
+    rows: list[tuple[str, float]] = []
+    for driver, stats in per_driver.items():
+        value = stats.get(metric)
+        if isinstance(value, (int, float)):
+            rows.append((str(driver), float(value)))
+
+    if not rows:
+        return f"No data for metric '{metric}'."
+
+    rows.sort(key=lambda r: r[1])
+    fastest = rows[0][1]
+    lines = [f"{metric} (fastest = {fastest:.3f}s, shorter bar is faster)"]
+    for driver, value in rows:
+        gap = value - fastest
+        # Scale by the worst gap so the slowest still shows some bar.
+        worst_gap = rows[-1][1] - fastest
+        filled = width if worst_gap == 0 else max(1, round(width * (1 - gap / worst_gap)))
+        bar = "█" * filled
+        lines.append(f"{driver:>4} {value:9.3f}s {bar} {gap:+.3f}")
+    return "\n".join(lines)

@@ -6,6 +6,7 @@ import asyncio
 
 from mcp.server.fastmcp import FastMCP
 
+from auto_f1.analysis import compare_driver_weekend
 from auto_f1.clients import fastf1_client
 from auto_f1.utils import _json, serialize_df
 
@@ -99,3 +100,22 @@ def register(mcp: FastMCP) -> None:
             fastf1_client.summarize_session, year, gp, session_name
         )
         return _json(summary)
+
+    @mcp.tool()
+    async def f1_driver_weekend_compare(
+        year: int, gp: str, driver: str
+    ) -> str:
+        """One driver's clean-lap pace across a weekend (practice → quali → race).
+
+        Shows best/median lap per session and the delta between consecutive
+        sessions — the signal for whether a driver improved through the weekend.
+
+        Args:
+            year: Season year (e.g. 2024).
+            gp: Grand Prix name or round number.
+            driver: 3-letter driver code (e.g. 'VER').
+        """
+        sessions = await asyncio.to_thread(
+            fastf1_client.get_weekend_driver_laps, year, gp, driver
+        )
+        return _json(compare_driver_weekend(driver, sessions))

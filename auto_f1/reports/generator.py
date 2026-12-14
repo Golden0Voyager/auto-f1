@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from auto_f1.analysis import analyse_tire_stints, compute_overtakes, pace_consistency
 from auto_f1.clients.openf1 import OpenF1Client
 
 
@@ -66,6 +67,12 @@ async def gather_race_data(session_key: int) -> dict[str, Any]:
         and m.get("message", "")
     ]
 
+    # Computed insights — derived here so every consumer (report, analysis
+    # prompt, MCP prompts) gets them without an LLM round-trip.
+    overtakes = compute_overtakes(positions)
+    tire_analysis = analyse_tire_stints(stints, laps)
+    consistency = pace_consistency(laps)
+
     return {
         "session_key": session_key,
         "drivers": driver_map,
@@ -74,6 +81,15 @@ async def gather_race_data(session_key: int) -> dict[str, Any]:
         "best_laps": best_laps,
         "race_control_events": key_events[:30],
         "weather": weather[:3] if weather else [],
+        "computed": {
+            "position_changes": {
+                "total": overtakes["total_position_changes"],
+                "per_driver": overtakes["per_driver"],
+                "top_events": overtakes["events"][:15],
+            },
+            "pit_stops": tire_analysis["pit_stops"],
+            "pace_consistency": consistency,
+        },
     }
 
 
@@ -108,6 +124,46 @@ def format_report_markdown(data: dict[str, Any], ai_analysis: str = "") -> str:
         name = drv_info.get("abbr", f"#{drv_num}")
         stint_strs = [f"{s['compound']}({s['lap_start']}-{s['lap_end']})" for s in stints]
         lines.append(f"- **{name}**: {' → '.join(stint_strs)}")
+
+    # Computed insights (no LLM needed — derived from the session data)
+    computed = data.get("computed") or {}
+    changes = computed.get("position_changes") or {}
+    if changes:
+        lines.append("\n## 🔄 Position Changes\n")
+        lines.append(f"Total position changes: **{changes.get('total', 0)}**\n")
+        movers = sorted(
+            (changes.get("per_driver") or {}).items(),
+            key=lambda kv: kv[1]["gained"] - kv[1]["lost"],
+            reverse=True,
+        )[:5]
+        for drv_num, mv in movers:
+            name = drivers.get(int(drv_num), {}).get("abbr", f"#{drv_num}")
+            lines.append(f"- **{name}**: +{mv['gained']} / -{mv['lost']}")
+
+    pit_stops = computed.get("pit_stops") or []
+    if pit_stops:
+        lines.append("\n## 🛞 Pit Stops\n")
+        for stop in pit_stops:
+            name = drivers.get(stop["driver_number"], {}).get("abbr", f"#{stop['driver_number']}")
+            lines.append(
+                f"- **{name}** lap {stop['pit_lap']}: "
+                f"{stop['from_compound']} → {stop['to_compound']}"
+            )
+
+    consistency = computed.get("pace_consistency") or {}
+    if consistency:
+        lines.append("\n## ⏱️ Pace Consistency\n")
+        lines.append("| Driver | Laps | Mean | Stdev | Best–Worst |")
+        lines.append("|--------|------|------|-------|------------|")
+        ranked = sorted(
+            consistency.items(), key=lambda kv: kv[1]["mean"]
+        )[:10]
+        for drv_num, stats in ranked:
+            name = drivers.get(int(drv_num), {}).get("abbr", f"#{drv_num}")
+            lines.append(
+                f"| {name} | {stats['laps']} | {stats['mean']:.3f}s | "
+                f"{stats['stdev']:.3f}s | {stats['best']:.3f}–{stats['worst']:.3f}s |"
+            )
 
     # Race control
     events = data.get("race_control_events", [])

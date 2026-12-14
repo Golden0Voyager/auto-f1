@@ -78,6 +78,10 @@ Auto F1 是一个 MCP (Model Context Protocol) 服务器，为 AI 智能体提�
 | `f1_pit_analysis` | 每段节奏、轮胎衰减与进站推断 |
 | `f1_sector_best` | 每位车手最佳圈/计时段、全场计时段王者、尾速 |
 | `f1_driver_compare` | 双车手正面交锋节奏对比 |
+| `f1_quali_pace_prediction` | 按相对每场最快排位圈的百分比差距排名车手 |
+| `f1_pace_consistency` | 每位车手正赛节奏的均值/标准差/极差 |
+| `f1_pace_chart` | 每位车手正赛节奏的 Unicode 柱状图 |
+| `f1_driver_weekend_compare` | 单个车手 FP → Q → R 的节奏变化（FastF1） |
 
 ### 报告工具
 
@@ -192,14 +196,14 @@ uv run python tests/test_real_api.py
 
 ## 路线图
 
-- [x] MCP 服务器 — 30 个 F1 数据工具、2 资源、2 提示词
+- [x] MCP 服务器 — 34 个 F1 数据工具、2 资源、2 提示词
 - [x] 模块化架构
 - [x] 真实 API 集成测试
 - [x] 计算分析 — 超车、轮胎衰减、计时段、双车手对比
 - [x] 轮询式赛事实时跟进（MCP stdio 无法推送，如实标注）
-- [ ] AI 赛后分析报告自动生成
-- [ ] 排位赛预测模型
-- [ ] 车手对比可视化
+- [x] AI 赛后分析报告自动生成 — 报告内置计算段（位置变化、进站、节奏一致性）
+- [x] 排位赛预测模型 — `f1_quali_pace_prediction`（跨赛道归一化节奏排名）
+- [x] 车手对比可视化 — `f1_pace_chart`、`f1_driver_weekend_compare`
 
 ## 许可证
 
