@@ -166,6 +166,13 @@ def _patched_client(mock_client):
 
 
 @pytest.mark.asyncio
+async def test_f1_quali_pace_prediction_rejects_out_of_range_rounds():
+    fn = _tool_fn("analysis", "f1_quali_pace_prediction")
+    for bad in (0, -1, 25):
+        result = json.loads(await fn(2025, last_n_rounds=bad))
+        assert "error" in result
+
+@pytest.mark.asyncio
 async def test_f1_quali_pace_prediction_tool():
     fn = _tool_fn("analysis", "f1_quali_pace_prediction")
     client = AsyncMock()
