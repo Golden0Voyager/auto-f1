@@ -69,7 +69,7 @@ build/smoke 期失败可删 tag 重打（先确认无 tag protection）。完整
 
 ## 已知约束（不要重复踩坑）
 
-- `signalrcore 1.0.2`（fastf1 依赖链）钉死 `msgpack==1.1.2`，无解；新 CVE 时与 `PYSEC-2026-3625` 同处理 — `ci.yml` 加 `--ignore-vuln CVE-XXXX-XXXX` 并注释原因
+- `signalrcore`（fastf1 依赖链）**始终精确钉死 msgpack**（1.0.2 钉 `msgpack==1.1.2`，1.0.4+ 钉 `msgpack==1.2.4`）：新 msgpack CVE 必须等 signalrcore 发版才能修，期间在 `ci.yml` 加 `--ignore-vuln` 并注释原因（PYSEC-2026-3625 / CVE-2026-114613 两条 high 已随 signalrcore 1.1.0 + msgpack 1.2.4 升级解除，ignore 已删）
 - `datetime.utcnow()` 在 Python 3.12 弃用 — 用 `datetime.now(UTC)`
 - `server.json` 的 `description` ≤ 100 字符，Registry 校验 422 拒绝超长
 - hatchling 按项目名猜包目录，发行名 ≠ import 包名时必须显式声明 `[tool.hatch.build.targets.wheel] packages = ["auto_f1"]`
