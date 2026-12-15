@@ -110,7 +110,10 @@ jobs:
         with:
           name: dist
           path: dist
-      - uses: pypa/gh-action-pypi-publish@aef6c9b6e301dc803e1bc9133e9ce67ae9b0906b # v1.14.3
+      # Pin the release/v1 branch-head COMMIT SHA, never a release tag-object
+      # SHA: the action derives its ghcr image tag from github.action_ref, and
+      # ghcr.io/pypa/gh-action-pypi-publish only carries commit-SHA/branch tags.
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           # A retried run must skip the files that already landed. This is the
           # action's own input; --check-url belongs to `uv publish` and does not

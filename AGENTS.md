@@ -76,6 +76,7 @@ build/smoke 期失败可删 tag 重打（先确认无 tag protection）。完整
 - 时间戳一致性：OpenF1 返回 `+00:00`，本地生成 `Z` — 比较/排序前先 normalize 成同一种
 - MCP over stdio **无法推送**，实时告警靠客户端轮询（见 `f1_live_snapshot` / `f1_race_control_since` 的 docstring）
 - `f1_current_standings` 与 `f1://standings` 各自 `asyncio.gather` 并行，不要回退成串行 await
+- `pypa/gh-action-pypi-publish` 钉扎必须用 **release/v1 分支头的 commit SHA**（如 `7245906f...`，注释写 `# release/v1`），不能用 release tag 的 SHA：action 以 `github.action_ref` 作 ghcr 镜像标签，ghcr 上只有 commit-SHA/分支标签，钉 tag 对象 SHA 会在 publish-pypi 期 `docker: not found` 失败（v0.1.5 首发实测）
 
 ## 测试
 
