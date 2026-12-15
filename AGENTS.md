@@ -100,4 +100,4 @@ build/smoke 期失败可删 tag 重打（先确认无 tag protection）。完整
 
 - 发版参照 `/Users/hainingyu/Code/docs/infra/github-actions/release-pipeline-standard.md`（2026-12-15 更新，含 v0.1.15 实战记录、恢复决策树与自检清单）。
 - 现状：已接入单条 `release.yml`（tag → test → build → smoke → publish-pypi → publish-registry → release → verify），旧 `pypi-publish.yml` / `publish-mcp.yml` 已删除；本文件原有的发版 checklist 继续有效。
-- **PyPI Trusted Publisher 过渡期**：PyPI 项目页暂存两条 publisher — `pypi-publish.yml`（旧）与 `release.yml`（新，Workflow 字段必须填 `release.yml`）。首次经 release.yml 成功发版后，回 PyPI 页面 Remove 旧条目。顺序不可反：先加新、发一版验证、再删旧。
+- **PyPI Trusted Publisher**：单一 publisher — Workflow `release.yml` · Environment `pypi`（过渡期已随 v0.1.5 首发成功收口，旧 `pypi-publish.yml` 条目已删）。若需重建，四字段须精确：Owner=`Golden0Voyager` · Repository=`auto-f1` · Workflow=`release.yml` · Environment=`pypi`。
