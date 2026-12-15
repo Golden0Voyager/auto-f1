@@ -7,6 +7,7 @@ via the Model Context Protocol.
 from __future__ import annotations
 
 import logging
+from importlib.metadata import PackageNotFoundError, version
 
 from mcp.server.fastmcp import FastMCP
 
@@ -22,10 +23,24 @@ from auto_f1.tools import (
 
 logger = logging.getLogger(__name__)
 
+
+def _package_version() -> str:
+    try:
+        return version("auto-f1-mcp")
+    except PackageNotFoundError:  # running from a source tree with no install
+        return "0.0.0+unknown"
+
+
 mcp = FastMCP(
     "auto_f1",
     instructions="F1 race data, telemetry, standings, and AI analysis",
 )
+
+# FastMCP takes no `version` argument, so the low-level server falls back to the
+# version of the `mcp` package itself — clients then show serverInfo.version as
+# e.g. "1.30.0", which is misleading in bug reports. InitializationOptions are
+# built lazily inside run(), so assigning the attribute here is sufficient.
+mcp._mcp_server.version = _package_version()
 
 # Register all tool groups
 analysis_tools.register(mcp)

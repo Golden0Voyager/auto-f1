@@ -1,0 +1,223 @@
+name: Release
+
+# One tag, one pipeline, build once. Everything downstream of `build` consumes the
+# uploaded artifact, so the bytes `smoke` tests are the bytes PyPI receives and the
+# bytes attached to the GitHub release.
+#
+# The order carries more weight than the steps: PyPI is immutable, so nothing is
+# uploaded until the tag has been checked against the declared versions and the
+# wheel has been installed lock-free and handshaked. The MCP Registry is published
+# only after PyPI succeeds, because `mcp-publisher` verifies ownership by reading
+# the package README on PyPI — publishing first would create an entry pointing at
+# a package that does not exist yet.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  MCP_PUBLISHER_VERSION: v1.8.1
+
+jobs:
+  test:
+    # Reuse ci.yml rather than a second copy of the commands, so the release gate
+    # cannot drift away from what a pull request is held to.
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Tag matches the declared versions
+        # A mismatched tag published to PyPI is unrecoverable (duplicate versions
+        # are rejected forever), and server.json drifting from the tag is what put
+        # a wrong version into the MCP Registry once already. Refuse to build when
+        # any of them disagree.
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          py="$(grep -m1 '^version = ' pyproject.toml | sed 's/.*"\(.*\)".*/\1/')"
+          reg="$(python3 -c 'import json;print(json.load(open("server.json"))["version"])')"
+          pkg="$(python3 -c 'import json;print(json.load(open("server.json"))["packages"][0]["version"])')"
+          lock="$(python3 -c 'import tomllib; d=tomllib.load(open("uv.lock","rb")); print(next(p["version"] for p in d["package"] if p["name"] == "auto-f1-mcp"))')"
+          echo "tag=$tag pyproject=$py server.json=$reg packages=$pkg uv.lock=$lock"
+          test "$tag" = "$py"
+          test "$tag" = "$reg"
+          test "$tag" = "$pkg"
+          test "$tag" = "$lock"
+
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+
+      - name: server.json matches its schema
+        # The registry rejects the whole publish on a schema violation, and by the
+        # time that happens PyPI already has the upload. Validate before anything
+        # irreversible.
+        run: |
+          set -euo pipefail
+          uvx --from check-jsonschema==0.40.0 check-jsonschema \
+            --schemafile "$(python3 -c 'import json;print(json.load(open("server.json"))["$schema"])')" \
+            server.json
+
+      - name: Build
+        run: uv build
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist
+          path: dist/*
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist
+          path: dist
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - name: Install the built wheel lock-free and handshake
+        # SMOKE_WHEEL makes the script test the uploaded artifact instead of
+        # rebuilding an equivalent one from the working tree.
+        run: |
+          set -euo pipefail
+          SMOKE_WHEEL="$(ls dist/*.whl)" \
+          SMOKE_DEBUG=1 \
+          python3 scripts/smoke_wheel_install.py
+
+  publish-pypi:
+    # test is the same CI workflow a pull request runs: a tag must not be able to
+    # publish a build that never passed the test suite.
+    needs: [build, test, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi # must match the Environment name on the PyPI publisher
+    permissions:
+      id-token: write # Trusted Publishing: no token, no secret
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@aef6c9b6e301dc803e1bc9133e9ce67ae9b0906b # v1.14.3
+        with:
+          # A retried run must skip the files that already landed. This is the
+          # action's own input; --check-url belongs to `uv publish` and does not
+          # resume this action.
+          skip-existing: true
+
+  publish-registry:
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write # mcp-publisher login github-oidc
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        # The binary is fetched from its release and verified with cosign before
+        # use, so a tampered or redirected artifact cannot run with id-token.
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Log in and publish
+        run: |
+          set -euo pipefail
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
+
+  release:
+    needs: [publish-pypi, publish-registry]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist
+          path: dist
+      - name: Create the release
+        # A re-run of a half-finished release must not die here: when only
+        # `verify` failed, the release for this tag already exists.
+        run: |
+          set -euo pipefail
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "release ${GITHUB_REF_NAME} already exists; keeping it"
+          else
+            gh release create "${GITHUB_REF_NAME}" dist/* --verify-tag --generate-notes
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  verify:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist
+          path: dist
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+
+      - name: Assert PyPI serves the bytes this run built
+        # Downloads the wheel the index actually serves and checks it against the
+        # digest in the JSON API, so a half-uploaded or rebuilt artifact cannot pass.
+        # `uvx auto-f1-mcp --version` is not a check: the server has no such
+        # flag, so it would start a stdio server and hang the job until timeout.
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          meta="$(curl --fail --silent --show-error "https://pypi.org/pypi/auto-f1-mcp/${version}/json")"
+          read -r url sha <<<"$(printf '%s' "$meta" | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)
+          f = next(u for u in d["urls"] if u["filename"].endswith(".whl"))
+          print(f["url"], f["digests"]["sha256"])
+          ')"
+          # Keep the filename PyPI serves: uv reads name-version-tag out of it and
+          # rejects a wheel renamed to pypi.whl with "Must have a version".
+          dest="$RUNNER_TEMP/$(basename "$url")"
+          curl --fail --silent --show-error --location "$url" --output "$dest"
+          echo "${sha}  $dest" | sha256sum --check --strict
+          # The JSON digest only proves the file is intact. Comparing against this
+          # run's own artifact is what proves the upload is the build that passed
+          # the gates — a tampered or half-uploaded wheel fails here.
+          echo "artifact: $(sha256sum dist/*.whl)"
+          cmp --silent "$dest" dist/*.whl
+          echo "PyPI serves exactly the artifact this run built"
+          echo "SMOKE_WHEEL=$dest" >> "$GITHUB_ENV"
+
+      - name: Install that wheel lock-free and handshake
+        run: python3 scripts/smoke_wheel_install.py

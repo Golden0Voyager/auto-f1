@@ -33,24 +33,22 @@ uv run ruff check auto_f1/ tests/
 uv run mypy auto_f1/
 uv run pytest tests/ --cov --cov-report=term-missing   # 必须 ≥85%
 
-# 4. 构建 wheel 并做锁无关冒烟（必须直接跑可执行文件，import 不能证明入口点存在）
+# 4. 构建 wheel 并做锁无关冒烟（直接跑可执行文件，import 不能证明入口点存在）
 uv build
-uvx --isolated --from ./dist/auto_f1_mcp-*.whl auto-f1-mcp \
-  <<< '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}'
-# 期望：Installed ... packages + 含 serverInfo 的 JSON 响应
+python3 scripts/smoke_wheel_install.py
+# 期望：PASS: the published wheel installs lock-free and speaks MCP.
 
 # 5. 提交（版本 bump 连同 lock 与 server.json）
 git add pyproject.toml uv.lock server.json
 git commit -m "chore(release): bump version to X.Y.Z"
 git push origin main
 
-# 6. 打附注 tag 并推送 — 自动触发双 workflow
+# 6. 打附注 tag 并推送 — 自动触发 release.yml 单条流水线
 git tag -a vX.Y.Z -m "vX.Y.Z — 一句话标题\n\n要点 1\n要点 2"
 git push origin vX.Y.Z
 
-# 7. 验证两条发布链路
-gh run list --workflow=pypi-publish.yml --limit 1      # 应 success
-gh run list --workflow=publish-mcp.yml --limit 1       # 应 success
+# 7. 验证发布链路（7 个 job：test/build/smoke/publish-pypi/publish-registry/release/verify）
+gh run list --workflow=release.yml --limit 1           # 应 success
 curl -s https://pypi.org/pypi/auto-f1-mcp/json | \
   python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])'
 
@@ -59,8 +57,9 @@ uvx --isolated --refresh auto-f1-mcp
 # 期望：Installed ... packages；随后进入 MCP stdio 服务日志
 ```
 
-**手动兜底**：tag 推送不自动触发时（例如发版早于 workflow 上线），
-`gh workflow run pypi-publish.yml --ref main` 手动补跑。
+**恢复路径**（release.yml 为 tag-only 触发，无 workflow_dispatch）：`gh run rerun <run-id> --failed`
+重跑失败 job — PyPI 靠 `skip-existing` 跳过已上传文件，Release 步骤幂等（`view || create`）；
+build/smoke 期失败可删 tag 重打（先确认无 tag protection）。完整决策树见规范 §8.4。
 
 **PyPI 首次发布一次性配置**（已完成，仅记录）：
 
@@ -86,9 +85,8 @@ uvx --isolated --refresh auto-f1-mcp
 
 ## CI
 
-`.github/workflows/ci.yml` 全套门禁：ruff → mypy（软）→ bandit → pip-audit → pytest+cov
-`.github/workflows/pypi-publish.yml`：tag `v*` 触发，OIDC 上传
-`.github/workflows/publish-mcp.yml`：cosign 验签 + mcp-publisher OIDC 发布
+`.github/workflows/ci.yml` 全套门禁：ruff → mypy（软）→ bandit → pip-audit → pytest+cov（release.yml 经 `workflow_call` 复用同一套）
+`.github/workflows/release.yml`：tag `v*` 触发单条流水线 — test → build（版本守卫 + schema 校验 + 一次构建）→ smoke（锁无关装 wheel + MCP 握手）→ publish-pypi（OIDC + `skip-existing`）→ publish-registry（cosign 验签 + mcp-publisher，`needs: publish-pypi`）→ release（GitHub Release，幂等）→ verify（PyPI 字节比对 + 反装握手）
 
 **任何门禁失败都先排查依赖漂移**（`uv lock --upgrade-package <pkg>` 解不动的 CVE 加 ignore 并注释原因），不要绕过。
 
@@ -100,5 +98,5 @@ uvx --isolated --refresh auto-f1-mcp
 ## 发布流水线参照
 
 - 发版参照 `/Users/hainingyu/Code/docs/infra/github-actions/release-pipeline-standard.md`（2026-12-15 更新，含 v0.1.15 实战记录、恢复决策树与自检清单）。
-- 现状：`pypi-publish.yml` 与 `publish-mcp.yml` 都挂在 `push: tags` 上，两条链路并发，Registry 可能跑在 PyPI 前面（规范 §4 第 3 点）。迁移目标是一条 `release.yml`，其中 `publish-registry` 用 `needs: publish-pypi`。
-- 本文件原有的发版 checklist 继续有效；与规范重叠的部分按规范执行。
+- 现状：已接入单条 `release.yml`（tag → test → build → smoke → publish-pypi → publish-registry → release → verify），旧 `pypi-publish.yml` / `publish-mcp.yml` 已删除；本文件原有的发版 checklist 继续有效。
+- **PyPI Trusted Publisher 过渡期**：PyPI 项目页暂存两条 publisher — `pypi-publish.yml`（旧）与 `release.yml`（新，Workflow 字段必须填 `release.yml`）。首次经 release.yml 成功发版后，回 PyPI 页面 Remove 旧条目。顺序不可反：先加新、发一版验证、再删旧。
