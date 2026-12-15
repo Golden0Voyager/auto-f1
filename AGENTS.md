@@ -92,7 +92,7 @@ uvx --isolated --refresh auto-f1-mcp
 
 **任何门禁失败都先排查依赖漂移**（`uv lock --upgrade-package <pkg>` 解不动的 CVE 加 ignore 并注释原因），不要绕过。
 
-- **OpenF1 字段陷阱（已实测）**：`/laps` 的计时段字段是 `sector_1/2/3`（不是 `duration_sector_*`）；进站圈**没有** `pit_in_time`/`pit_out_time` 字段，必须用 `/pit` 的 `lap_number` 关联（`drop_in_laps`）+ `is_pit_out_lap`；Sprint 与正赛共用 `session_type="Race"`，需按 `session_name` 区分；`/sessions` 无 `round_number`。写夹具时用真实字段名，否则 mock 全绿而真实数据为空。
+- **OpenF1 字段陷阱（已实测 2026-12，session 11432/11436）**：`/laps` 的计时段字段是 `duration_sector_1/2/3`（不是 `sector_1/2/3`，三段之和 = `lap_duration`；工具输出经 `SECTOR_FIELDS` 重命名为 `sector_N`）；进站圈**没有** `pit_in_time`/`pit_out_time` 字段，必须用 `/pit` 的 `lap_number` 关联（`drop_in_laps`）+ `is_pit_out_lap`；`/laps` **没有** `deleted` 字段；Sprint 与正赛共用 `session_type="Race"`，需按 `session_name` 区分；`/sessions` 无 `round_number`。写夹具时用真实字段名，否则 mock 全绿而真实数据为空。
 - **FastF1 依赖 `fastf1==3.8.3` 无认证支持**：F1 归档已强制 F1TV 认证；升级认证与恢复步骤见 `docs/auto-f1-testing-notes.md`。
 - **Sprint 与 Race 同属 `session_type="Race"`**：区分只能靠 `session_name`（`Race` vs `Sprint`）。任何「最近/下一场正赛」查询都要用 `is_grand_prix()` 过滤，否则会拿到冲刺赛。
 - **优先用官方端点而非推断**：`/overtakes`（官方超车）、`/pit`（实测停站时长）、`/session_result`（权威成绩）优于从 positions/laps/stints 推断。

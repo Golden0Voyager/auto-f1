@@ -10,7 +10,7 @@ Verified against the live API in Dec 2025 / Dec 2026.
 | `/meetings` | Grand Prix metadata (name, circuit, country, `meeting_key`) | `f1_meetings` |
 | `/sessions` | Session metadata (`session_type`, `circuit_key`, `meeting_key`, `date_start`; **no** `round_number`) | `f1_session_info`, `f1_weekend_format`, `f1_latest_session`, `f1_quali_pace_prediction`, `f1_sprint_grid_effect` |
 | `/drivers` | Roster (`driver_number`, `name_acronym`, `first_name`, `full_name`, `team_name`, `headshot_url`) | `f1_drivers`, `f1_current_standings`, `f1_live_snapshot` |
-| `/laps` | Per-lap (`lap_number`, `lap_duration`, `sector_1/2/3`, `i1_speed`, `st_speed`, `is_pit_out_lap`) | `f1_driver_laps`, `f1_driver_compare`, `f1_pace_chart`, `f1_pace_consistency`, `f1_pit_analysis`, `f1_quali_pace_prediction`, `f1_sector_best` |
+| `/laps` | Per-lap (`lap_number`, `lap_duration`, `duration_sector_1/2/3`, `i1_speed`, `st_speed`, `is_pit_out_lap`) | `f1_driver_laps`, `f1_driver_compare`, `f1_pace_chart`, `f1_pace_consistency`, `f1_pit_analysis`, `f1_quali_pace_prediction`, `f1_sector_best` |
 | `/stints` | Tire stints (`compound`, `lap_start`, `lap_end`, `tyre_age_at_start`) | `f1_tire_strategy`, `f1_pit_analysis`, `f1_driver_compare` |
 | `/position` | Position history (`position`, `date`) | `f1_race_positions`, `f1_overtake_timeline`, `f1_live_snapshot` |
 | `/intervals` | Gap/interval series (`gap_to_leader`, `interval`) | `f1_gap_evolution` |
@@ -47,8 +47,9 @@ Sprint sessions return `session_type == "Race"`, so filtering
 `f1_session_classification` / `f1_weekend_format` before filtering.
 
 ### Sector time fields
-`/laps` uses `sector_1/2/3` (seconds) and `i1_speed`/`st_speed`. Do not read
-`duration_sector_1/2/3` — those do not exist.
+`/laps` uses `duration_sector_1/2/3` (seconds, summing to `lap_duration`) and
+`i1_speed`/`st_speed`. Tool output renames them to `sector_1/2/3` via
+`SECTOR_FIELDS` (`auto_f1/analysis.py`).
 
 ### Optional filters must be omitted when unset
 `/meetings` returns **400 Bad Request** when `country_name=""` is sent. The

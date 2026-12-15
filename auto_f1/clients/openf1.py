@@ -100,7 +100,8 @@ class OpenF1Client:
     async def get_laps(self, session_key: int | str, driver_number: int | None = None) -> list[dict]:
         """Get lap data for a session.
 
-        Returns: lap_number, lap_duration, sector_1/2/3, i1_speed, etc.
+        Returns: lap_number, lap_duration, duration_sector_1/2/3,
+        is_pit_out_lap, i1_speed, etc.
         """
         params: dict[str, Any] = {"session_key": session_key}
         if driver_number is not None:
