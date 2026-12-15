@@ -96,3 +96,9 @@ uvx --isolated --refresh auto-f1-mcp
 - **FastF1 依赖 `fastf1==3.8.3` 无认证支持**：F1 归档已强制 F1TV 认证；升级认证与恢复步骤见 `docs/auto-f1-testing-notes.md`。
 - **Sprint 与 Race 同属 `session_type="Race"`**：区分只能靠 `session_name`（`Race` vs `Sprint`）。任何「最近/下一场正赛」查询都要用 `is_grand_prix()` 过滤，否则会拿到冲刺赛。
 - **优先用官方端点而非推断**：`/overtakes`（官方超车）、`/pit`（实测停站时长）、`/session_result`（权威成绩）优于从 positions/laps/stints 推断。
+
+## 发布流水线参照
+
+- 发版参照 `/Users/hainingyu/Code/docs/infra/github-actions/release-pipeline-standard.md`（2026-12-15 更新，含 v0.1.15 实战记录、恢复决策树与自检清单）。
+- 现状：`pypi-publish.yml` 与 `publish-mcp.yml` 都挂在 `push: tags` 上，两条链路并发，Registry 可能跑在 PyPI 前面（规范 §4 第 3 点）。迁移目标是一条 `release.yml`，其中 `publish-registry` 用 `needs: publish-pypi`。
+- 本文件原有的发版 checklist 继续有效；与规范重叠的部分按规范执行。
